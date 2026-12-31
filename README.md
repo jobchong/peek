@@ -42,7 +42,7 @@ The card above uses the public details observed on [this Tudor listing](https://
 The first release includes **211 watch references from 26 brands**. Each entry links to its sources. There are 63 dated public auction examples for 40 references and 173 retail price checks. Coverage varies by model. The bundled records are a snapshot. Each lot includes its date, currency, and fee treatment when available.
 
 - **Check Dials** looks for matching offers and shows their last observation dates. A dealer may have changed or withdrawn an offer. The Dials currency preference applies only to this lookup.
-- **Save** keeps an item in this Chrome profile. Pinning that saved item again records a dated asking price when the currency is clear. Peek keeps up to 100 saved items and 30 observations per item. There is no background price crawler.
+- **Save** keeps an item in this Chrome profile. Pinning that saved item again records a dated asking price when the currency is clear. Other exact matches for the same reference can add observations without replacing the bookmarked seller. Peek keeps up to 100 saved items and 30 observations per item. There is no background price crawler.
 - **Compare** opens a side-by-side view for up to three saved items or catalog watches. You can start from an unsaved card.
 
 Peek keeps retail prices, auction results, saved observations and current asks in separate groups by currency. A bare dollar sign stays ambiguous unless the page identifies the currency. Small samples, wear, taxes, fees and shipping can materially affect price comparisons.

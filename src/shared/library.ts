@@ -64,8 +64,17 @@ export function modifyLibrary(
     if (previous?.amount !== quote.amount || previous.date !== quote.date) observations.unshift(quote);
     else if (action === 'observe') return saved;
   } else if (action === 'observe') return saved;
+  // One reference may be offered by several sellers. Keep the original
+  // bookmark and seller details together. Other offers only enter history.
+  let snapshot = item;
+  if (action === 'observe' && old) {
+    snapshot =
+      old.item.url && old.item.url !== item.url
+        ? old.item
+        : { ...old.item, url: item.url, price: item.price };
+  }
   const entry: Saved = {
-    item: action === 'observe' && old ? { ...old.item, url: item.url, price: item.price } : item,
+    item: snapshot,
     savedAt: old?.savedAt ?? now.toISOString(),
     observations: observations.slice(0, 30),
   };

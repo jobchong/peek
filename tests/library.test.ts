@@ -85,6 +85,9 @@ test('saving is explicit and observation deduplication accounts for listing, day
   assert.equal(stored[0].item.price?.amount, 3814);
   const other = modifyLibrary(changed, 'observe', { ...item, url: 'https://site.example/other' }, now);
   assert.equal(other[0].observations.length, 3);
+  assert.equal(other[0].observations[0].url, 'https://site.example/other');
+  assert.equal(other[0].item.url, 'https://site.example/watch');
+  assert.equal(other[0].item.price?.amount, 3720);
   const next = modifyLibrary(other, 'observe', item, nextDay);
   assert.equal(next[0].observations.length, 4);
   assert.equal(next[0].savedAt, now.toISOString());

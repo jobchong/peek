@@ -549,6 +549,14 @@ details[open] > summary {
   width: 100%;
   padding: 10px 12px;
 }
+.results .around > a {
+  flex: none;
+  white-space: nowrap;
+}
+.results .around > .choice {
+  flex: 1;
+  width: auto;
+}
 .choice:hover:not(:disabled) {
   background: #e6f6ef1c;
 }
