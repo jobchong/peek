@@ -1,0 +1,30 @@
+{
+  "name": "peek-extension",
+  "version": "0.1.0",
+  "private": true,
+  "description": "An on-demand information overlay for Chrome.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:e2e": "npm run build && playwright test",
+    "check": "npm run typecheck && npm test && npm run test:e2e",
+    "format": "prettier --write src static tests scripts demo docs README.md *.json *.ts --ignore-unknown"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@resvg/resvg-js": "2.6.2",
+    "@types/chrome": "0.3.10",
+    "@types/jsdom": "30.0.0",
+    "@types/node": "24.19.5",
+    "esbuild": "0.28.2",
+    "jsdom": "29.0.1",
+    "prettier": "3.10.3",
+    "tsx": "4.23.18",
+    "typescript": "7.1.2"
+  }
+}
