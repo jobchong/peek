@@ -11,9 +11,12 @@
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "test:e2e": "npm run build && playwright test",
+    "test:e2e": "node scripts/build.mjs --test && playwright test",
     "check": "npm run typecheck && npm test && npm run test:e2e",
-    "format": "prettier --write src static tests scripts demo docs README.md *.json *.ts --ignore-unknown"
+    "format": "prettier --write src static tests scripts README.md package.json tsconfig.json playwright.config.ts --ignore-unknown",
+    "package": "npm run build && node scripts/package.mjs",
+    "verify:photos": "tsx src/visual/generate.ts --check",
+    "format:check": "prettier --check src static tests scripts README.md package.json tsconfig.json playwright.config.ts --ignore-unknown"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

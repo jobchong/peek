@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Peek — details on demand",
+  "short_name": "Peek",
+  "description": "Inspect products, check watch specifications and prices, and look up things you see without leaving the page.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "120",
+  "action": {
+    "default_title": "Peek at this page",
+    "default_popup": "popup.html"
+  },
+  "icons": {
+    "16": "icon16.png",
+    "32": "icon32.png",
+    "48": "icon48.png",
+    "128": "icon128.png"
+  },
+  "background": { "service_worker": "background.js" },
+  "options_page": "dashboard.html#settings",
+  "permissions": ["activeTab", "scripting", "storage", "contextMenus"],
+  "host_permissions": ["https://api.dials.co/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "commands": {
+    "inspect": {
+      "suggested_key": { "default": "Alt+Shift+P", "mac": "Alt+Shift+P" },
+      "description": "Click to inspect, drag to frame an object, or look up selected text"
+    }
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'; connect-src 'self' https://api.dials.co https://en.wikipedia.org https://www.wikidata.org http://127.0.0.1:1234; img-src 'self' data: blob:; frame-src 'none'"
+  }
+}

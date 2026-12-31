@@ -1,0 +1,333 @@
+import { rolexVariants } from '../catalog/rolex';
+import type { Quote } from './index';
+
+// https://docs.dials.co/api/terms — link each result to the model page and
+// never load Dials images. Requests only run after the extension's opt-in.
+const API = 'https://api.dials.co/v1/';
+export const liveCurrencies = ['USD', 'EUR', 'GBP', 'CHF', 'JPY', 'HKD', 'SGD', 'AUD', 'CAD'];
+
+export interface WatchSearchResult {
+  brand: string;
+  name: string;
+  ref: string;
+  url: string;
+}
+
+export interface LiveWatch {
+  quotes: Quote[];
+  specs: Record<string, string>;
+  source?: { label: string; url: string };
+  ref?: string;
+  brand?: string;
+  name?: string;
+}
+
+interface Model extends WatchSearchResult {
+  id: string;
+  slug: string;
+  brandSlug: string;
+  listingCount?: number;
+}
+
+type Data = Record<string, unknown>;
+const object = (value: unknown): value is Data =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+const text = (value: unknown) =>
+  typeof value === 'string' && !/[<>\u0000-\u001f\u007f]/.test(value) ? value.trim() : '';
+const slug = (value: unknown) => (/^[a-z0-9][a-z0-9-]{0,159}$/.test(text(value)) ? text(value) : '');
+const positive = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 1_000_000_000;
+
+async function get(path: string, params: Record<string, string>, signal: AbortSignal): Promise<Data> {
+  const url = new URL(path, API);
+  url.search = new URLSearchParams(params).toString();
+  const response = await fetch(url, {
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    redirect: 'error',
+    signal,
+  });
+  if (!response.ok) throw new Error('Dials request failed (' + response.status + ')');
+  const payload: unknown = await response.json();
+  if (!object(payload)) throw new Error('Invalid Dials response');
+  return payload;
+}
+
+function rows(payload: Data): Data[] {
+  if (!Array.isArray(payload.data)) throw new Error('Invalid Dials collection');
+  return payload.data.filter(object);
+}
+
+function readModel(data: Data): Model | null {
+  if (!object(data.brand) || !object(data.series)) return null;
+  const brand = text(data.brand.name);
+  const brandSlug = slug(data.brand.slug);
+  const series = slug(data.series.slug);
+  const id = text(data.id);
+  const name = text(data.name);
+  const ref = text(data.referenceNumber);
+  const modelSlug = slug(data.slug);
+  if (!(id && brand && brandSlug && name && series && modelSlug && validReference(ref))) return null;
+  return {
+    brand,
+    name,
+    ref,
+    id,
+    slug: modelSlug,
+    brandSlug,
+    url: 'https://dials.co/watches/' + [brandSlug, series, modelSlug].join('/'),
+    listingCount: typeof data.listingCount === 'number' ? data.listingCount : undefined,
+  };
+}
+
+function validReference(value: string): boolean {
+  return /^(?=.*\d)[a-z\d][a-z\d./ _-]{2,47}$/i.test(value);
+}
+
+function queryReference(ref: string): string {
+  // Dials' free text filter is a substring search. Normalise punctuation
+  // for digit-only Omega PICs, and tolerate both house-prefix spellings.
+  const digits = ref.replace(/[-. ]/g, '');
+  if (/^\d{14}$/.test(digits)) {
+    return digits.replace(/^(\d{3})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})$/, '$1.$2.$3.$4.$5.$6');
+  }
+  return ref.replace(/^m(?=\d{4})/i, '');
+}
+
+function comparable(value: string): string {
+  return value
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[^A-Z0-9]/g, '');
+}
+
+function matchesReference(ref: string, model: Model): boolean {
+  const normalize = (value: string) =>
+    comparable(/^(Tudor|Rolex)$/i.test(model.brand) ? value.replace(/^m(?=\d)/i, '') : value);
+  return normalize(model.ref) === normalize(ref);
+}
+
+// Bare Rolex references sometimes map to a *single* full SKU. Never select
+// one across multiple dial/bracelet variants simply by taking the first hit.
+function matchesRolexBase(ref: string, model: Model): boolean {
+  return (
+    model.brandSlug === 'rolex' &&
+    /-\d{4}$/.test(model.ref) &&
+    matchesReference(ref, { ...model, ref: model.ref.slice(0, -5) })
+  );
+}
+
+async function models(q: string, brand: string, signal: AbortSignal) {
+  const params: Record<string, string> = { pageSize: '32' };
+  if (q) params.q = q;
+  if (brand) params.brand = brand;
+  const result = await get('models', params, signal);
+  const data = rows(result);
+  const found = data.map(readModel).filter((model) => model !== null);
+  return { found, complete: found.length === result.total };
+}
+
+// The models endpoint matches the model's name or reference, but does not
+// search across brand + model. Split common prefixes into a separate filter.
+const houses = [
+  'Audemars Piguet',
+  'A. Lange & Söhne',
+  'Baume & Mercier',
+  'Bell & Ross',
+  'Blancpain',
+  'Breguet',
+  'Breitling',
+  'Bulgari',
+  'Cartier',
+  'Casio',
+  'Chopard',
+  'Citizen',
+  'Christopher Ward',
+  'Doxa',
+  'Glashütte Original',
+  'Grand Seiko',
+  'Hamilton',
+  'Hublot',
+  'IWC',
+  'Jaeger-LeCoultre',
+  'Longines',
+  'Mido',
+  'NOMOS Glashütte',
+  'NOMOS Glashuette',
+  'NOMOS Glashutte',
+  'NOMOS',
+  'Omega',
+  'Orient',
+  'Oris',
+  'Panerai',
+  'Patek Philippe',
+  'Piaget',
+  'Rado',
+  'Richard Mille',
+  'Rolex',
+  'Seiko',
+  'Sinn',
+  'Swatch',
+  'TAG Heuer',
+  'Tissot',
+  'Tudor',
+  'Vacheron Constantin',
+  'Zenith',
+];
+
+function houseSlug(house: string): string {
+  if (house.startsWith('NOMOS')) return 'nomos-glashutte';
+  return house
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}/gu, '')
+    .replace(/&/g, 'and')
+    .replace(/[^a-z0-9]+/g, '-');
+}
+
+export async function searchWatches(query: string): Promise<WatchSearchResult[]> {
+  const clean = text(query).replace(/\s+/g, ' ');
+  if (clean.length < 2 || clean.length > 100 || /[:@?=#]/.test(clean)) return [];
+  const house = houses.find((name) => (clean.toLowerCase() + ' ').startsWith(name.toLowerCase() + ' '));
+  const brand = house ? houseSlug(house) : '';
+  const q = queryReference(clean.slice(house?.length ?? 0).trim())
+    .replace(/^(?:bb\s?58|black bay 58)$/i, 'Black Bay Fifty-Eight')
+    .replace(/^submariner no date$/i, 'Submariner No-Date')
+    .replace(/^speedmaster moonwatch$/i, 'Speedmaster Professional Moonwatch');
+  const { found } = await models(q, brand, AbortSignal.timeout(8000));
+  const score = (model: Model) =>
+    Number(matchesReference(q, model)) * 4 +
+    Number(matchesRolexBase(q, model)) * 2 +
+    Number(model.name.toLowerCase().startsWith(q.toLowerCase()));
+  return found
+    .filter((item) => !brand || item.brandSlug === brand)
+    .sort((a, b) => score(b) - score(a))
+    .slice(0, 12)
+    .map(({ brand, name, ref, url }) => ({ brand, name, ref, url }));
+}
+
+function readSpecs(data: Data): Record<string, string> {
+  const specs: Record<string, string> = {};
+  const caliber = object(data.caliber) ? data.caliber : {};
+  if (positive(data.diameter)) specs.Diameter = data.diameter + ' mm';
+  if (positive(data.thickness)) specs.Thickness = data.thickness + ' mm';
+  if (positive(data.lugWidth)) specs['Lug width'] = data.lugWidth + ' mm';
+  const movement = [text(caliber.movement), text(caliber.reference)].filter(Boolean).join(' · ');
+  if (movement) specs.Movement = movement;
+  if (positive(data.waterResistance)) specs['Water resistance'] = data.waterResistance + ' m';
+  if (positive(caliber.powerReserve)) specs['Power reserve'] = caliber.powerReserve + ' h';
+  if (text(data.glass)) specs.Crystal = text(data.glass);
+  if (Array.isArray(data.caseMaterials)) {
+    const materials = data.caseMaterials.map(text).filter(Boolean).join(', ');
+    if (materials) specs['Case material'] = materials;
+  }
+  if (positive(data.releaseYear)) specs.Introduced = String(data.releaseYear);
+  return specs;
+}
+
+function readAsk(row: Data, model: Model, ref: string, currency: string): Quote | null {
+  if (row.modelId !== model.id || row.status !== 'ACTIVE' || row.availability !== 'IN_STOCK')
+    return null;
+  if (row.delistedAt || row.reservedAt || !positive(row.price)) return null;
+  if (typeof row.currency !== 'string' || !/^[A-Z]{3}$/.test(row.currency)) return null;
+  // A seller giving only a base reference has not confirmed a particular
+  // dial or bracelet, even when Dials linked the listing to a full SKU.
+  if (!matchesReference(text(row.scrapedReference), model)) return null;
+  if (text(row.scrapedBrand) && comparable(text(row.scrapedBrand)) !== comparable(model.brand))
+    return null;
+  const stamp = text(row.lastSeenAt);
+  const date = stamp.slice(0, 10);
+  const reported = new Date(stamp);
+  if (
+    !/^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z)?$/.test(stamp) ||
+    !Number.isFinite(reported.getTime()) ||
+    reported.toISOString().slice(0, 10) !== date ||
+    reported.getTime() > Date.now()
+  )
+    return null;
+  const amount =
+    row.currency === currency
+      ? row.price
+      : currency === 'USD'
+        ? row.priceUSD
+        : row.convertedCurrency === currency
+          ? row.convertedPrice
+          : null;
+  if (!positive(amount)) return null;
+  const seller = object(row.provider) ? text(row.provider.name) : '';
+  const original = row.currency !== currency ? ' · originally ' + row.currency + ' ' + row.price : '';
+  return {
+    ref,
+    type: 'ask',
+    date,
+    amount,
+    currency,
+    source: seller ? seller + ' via Dials' : 'Dials',
+    url: model.url,
+    note: 'Last seen on this date' + original,
+  };
+}
+
+/** Explicit lookups only. A reference with multiple possible matches yields no automatic result. */
+export async function liveWatch(ref: string, brand = '', currency = 'USD'): Promise<LiveWatch> {
+  const empty: LiveWatch = { quotes: [], specs: {} };
+  ref = text(ref);
+  if (!validReference(ref) || !liveCurrencies.includes(currency)) return empty;
+  const signal = AbortSignal.timeout(10_000);
+  // Short references such as NOMOS 389 otherwise produce hundreds of
+  // substring matches. Send only recognized brand filters to the service.
+  const supplied = comparable(brand);
+  const house = houses.find((name) => comparable(name) === supplied);
+  const filter = house ? houseSlug(house) : '';
+  const expected = filter === 'nomos-glashutte' ? comparable('NOMOS Glashütte') : supplied;
+  const { found, complete } = await models(queryReference(ref), filter, signal);
+  const candidates = found.filter(
+    (item) => (!filter || item.brandSlug === filter) && (!brand || comparable(item.brand) === expected),
+  );
+  const exact = candidates.filter((item) => matchesReference(ref, item));
+  const matches = exact.length ? exact : candidates.filter((item) => matchesRolexBase(ref, item));
+  if (matches.length !== 1 || !complete) return empty;
+  const model = matches[0];
+  if (matchesRolexBase(ref, model)) {
+    const suffix = rolexVariants[comparable(ref).replace(/^M/, '')];
+    if (suffix && !model.ref.endsWith('-' + suffix)) return empty;
+  }
+  // The v1 OpenAPI uses the brand and model *slugs*. Unknown filter keys
+  // are ignored by the API, so also enforce modelId on every response row.
+  const [details, offers] = await Promise.all([
+    get('models/' + model.brandSlug + '/' + model.slug, {}, signal),
+    model.listingCount === 0
+      ? { data: [] }
+      : get(
+          'listings',
+          {
+            brand: model.brandSlug,
+            model: model.slug,
+            status: 'ACTIVE',
+            availability: 'IN_STOCK',
+            pageSize: '24',
+            currency,
+          },
+          signal,
+        ),
+  ]);
+  if (details.id !== model.id || text(details.referenceNumber) !== model.ref) return empty;
+  const seen = new Set<string>();
+  const quotes: Quote[] = [];
+  for (const row of rows(offers)) {
+    const id = text(row.id);
+    if (!id || seen.has(id)) continue;
+    const quote = readAsk(row, model, ref, currency);
+    if (!quote) continue;
+    quotes.push(quote);
+    seen.add(id);
+  }
+  return {
+    ref: model.ref,
+    name: model.name,
+    brand: model.brand,
+    source: { label: 'Dials', url: model.url },
+    specs: readSpecs(details),
+    quotes: quotes.sort((a, b) => b.date.localeCompare(a.date)),
+  };
+}

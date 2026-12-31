@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Peek</title>
+    <link rel="stylesheet" href="app.css" />
+  </head>
+  <body class="popup">
+    <header class="top">
+      <div class="logo"><img src="peek.svg" alt="" />Peek</div>
+      <div class="actions">
+        <span class="pill" id="state">Connecting</span>
+        <div id="settings"></div>
+      </div>
+    </header>
+    <div class="how">
+      <strong id="instruction">Inspect this page</strong>
+      <p id="description">Click an item to pin it or draw a box around something you see.</p>
+      <div id="inspect"></div>
+    </div>
+    <div class="modes">
+      <div id="modes" class="segment"></div>
+      <p class="sub" id="modeNote"></p>
+    </div>
+    <label class="control" id="siteRow"
+      ><div><strong>Always enable on this site</strong><small id="site"></small></div>
+      <input type="checkbox" id="remember"
+    /></label>
+    <div id="feedback" role="status" hidden class="notice"></div>
+    <div class="divider links" id="links"></div>
+    <script src="popup.js"></script>
+  </body>
+</html>
