@@ -1,6 +1,8 @@
+import { catalogWatch } from '../catalog';
 import { offlineQuotes, type Quote } from '../market';
 import type { Item } from '../shared/types';
-import { hostname, itemTitle, norm } from '../shared/utils';
+import { hostname, itemTitle } from '../shared/utils';
+import { searchScore, watchQuery } from '../shared/search';
 import { div, el, external, icon, text } from '../ui/dom';
 
 export function heading(title: string, subtitle: string, action?: HTMLElement) {
@@ -19,14 +21,14 @@ export function searchField(label: string, onInput: (value: string) => void) {
   return { field, input };
 }
 
-export function includesQuery(item: Item, query: string) {
-  const haystack = norm(
-    [itemTitle(item), item.ref, item.category, item.url && hostname(item.url)].join(' '),
-  );
-  return query
-    .trim()
-    .split(/\s+/)
-    .every((part) => haystack.includes(norm(part)));
+export function itemSearch(query: string) {
+  const score = searchScore(query);
+  const watchScore = searchScore(watchQuery(query) || query);
+  return (item: Item) => {
+    if (!query.trim()) return 1;
+    const label = [itemTitle(item), item.category, item.url && hostname(item.url)].join(' ');
+    return (item.category === 'Watch' ? watchScore : score)(label, item.ref);
+  };
 }
 
 export function identity(item: Item, level: 'h2' | 'h3' = 'h2') {
@@ -61,9 +63,9 @@ export function caution(item: Item) {
 // Only attach catalog prices to identified watches. An unrelated saved product
 // can share the same numerical SKU as a watch.
 export function quotes(item: Item) {
-  return item.category === 'Watch' && item.id.startsWith('watch:') && item.ref
-    ? offlineQuotes(item.ref)
-    : [];
+  const watch =
+    item.category === 'Watch' && item.id.startsWith('watch:') && catalogWatch(item.brand, item.ref);
+  return watch ? offlineQuotes(watch.ref) : [];
 }
 
 export const priceLabels: Record<Quote['type'], string> = {

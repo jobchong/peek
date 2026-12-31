@@ -12,12 +12,13 @@ import {
   itemTitle,
   money,
 } from '../shared/utils';
+import { ranked } from '../shared/search';
 import { button, div, el, external, icon, text } from '../ui/dom';
 import {
   caution,
   heading,
   identity,
-  includesQuery,
+  itemSearch,
   priceLabels,
   quotes,
   searchField,
@@ -192,7 +193,8 @@ export function showLibrary(
   root.append(headingRow, layout);
 
   function filter() {
-    const filtered = rows.filter((row) => includesQuery(row.item, input.value));
+    const score = itemSearch(input.value);
+    const filtered = ranked(rows, (row) => score(row.item));
     field.hidden = !rows.length;
     layout.classList.toggle('is-empty', !filtered.length);
     detail.hidden = !filtered.length;

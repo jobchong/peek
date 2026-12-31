@@ -1,6 +1,7 @@
 import { matchWatch, watches } from '../catalog';
 import type { Quote } from '../market';
 import { watchItem, orderSpecs } from '../shared/reading';
+import { ranked } from '../shared/search';
 import type { Item, Saved } from '../shared/types';
 import { dateLabel, formatPrice, itemTitle, money } from '../shared/utils';
 import { button, div, el, external, icon, text } from '../ui/dom';
@@ -8,7 +9,7 @@ import {
   caution,
   heading,
   identity,
-  includesQuery,
+  itemSearch,
   priceLabels,
   quotes,
   searchField,
@@ -35,16 +36,19 @@ function picker(saved: Saved[], chosen: Item[], pick: (item: Item) => void, canc
     results,
   );
   function update(query: string) {
-    const matches = query.trim() ? matchWatch(query)?.matches : undefined;
-    const eligible = (item: Item) =>
-      includesQuery(item, query) || matches?.some((w) => w.ref === item.ref && w.brand === item.brand);
+    const matches = query.trim() ? (matchWatch(query)?.matches ?? []) : [];
+    const score = itemSearch(query);
     results.replaceChildren();
     results.scrollTop = 0;
     for (const [title, options] of [
       ['Saved items', library],
       ['Watch catalog', models],
     ] as const) {
-      const visible = options.filter(eligible);
+      const visible = ranked(
+        options,
+        (item) =>
+          score(item) || Number(matches.some((w) => w.ref === item.ref && w.brand === item.brand)),
+      );
       if (!visible.length) continue;
       const list = el('ul');
       for (const item of visible) {

@@ -1,4 +1,5 @@
 import type { Quote } from './index';
+import { masterMoons } from '../catalog/moon';
 
 // Each figure was checked against the linked listing. Record
 // the check date with each batch so a new release cannot refresh old prices.
@@ -29,6 +30,23 @@ function retail(
 }
 
 export const retailPrices: Quote[] = [
+  ...retail(
+    '2026-12-31',
+    'Jaeger-LeCoultre Singapore',
+    'SGD',
+    (ref) => masterMoons.find((watch) => watch.ref === ref)!.sources[0].url,
+    {
+      Q1242521: 32200,
+      Q1248421: 13500,
+      Q1362503: 48700,
+      Q1362512: 37600,
+      Q1362580: 37600,
+      Q1368430: 17200,
+      Q1368460: 17200,
+      Q1368471: 17200,
+      Q1368480: 17200,
+    },
+  ),
   ...retail(
     '2026-12-31',
     'Audemars Piguet USA',

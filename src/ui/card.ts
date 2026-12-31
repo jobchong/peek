@@ -1,8 +1,16 @@
-import { watches, type Watch } from '../catalog';
+import { catalogWatch, watches, type Watch } from '../catalog';
+import { lookupReference } from '../catalog/manufacturers';
 import type { WatchSearchResult, LiveWatch } from '../market';
 import type { Area, Box, Client, Item, Reading, Saved, Settings, Topic } from '../shared/types';
 import { dateLabel, errorMessage, itemTitle, norm, compact } from '../shared/utils';
-import { liveReading, topicReading, visualReading, watchReading } from '../shared/reading';
+import { ranked, searchScore, watchQuery, withoutReference } from '../shared/search';
+import {
+  liveReading,
+  manufacturerSource,
+  topicReading,
+  visualReading,
+  watchReading,
+} from '../shared/reading';
 import { availability, inspectWithChrome, imageBlob } from '../shared/vision';
 import { similarWatches, type VisualMatch } from '../visual';
 import { button, div, el, external, icon, text } from './dom';
@@ -11,6 +19,8 @@ import { details, prices, pricePreview, sources } from './sections';
 type View = 'main' | 'prices' | 'sources' | 'lookup' | 'visual';
 type Result = Topic | WatchSearchResult;
 type Notice = 'warning' | 'progress' | 'info';
+const variantHint =
+  'Several configurations share this number. Use Look up with the full dial or bracelet reference.';
 
 interface Hooks {
   client: Client;
@@ -140,10 +150,31 @@ export class Card {
   }
   private defaultQuery() {
     const { item } = this.reading;
-    if (item.ref && this.reading.watchLike)
-      return compact([item.brand, item.ref].filter(Boolean).join(' '));
     if (item.title === 'Image' || item.title === 'Video' || item.title === 'Selected area') return '';
+    if (this.reading.watchLike) return item.ref ? compact(item.ref) : this.modelName();
     return compact(itemTitle(item), 100);
+  }
+  private modelName() {
+    const { item } = this.reading;
+    // Keep the family name when the card also includes a dial or strap
+    // description. Retrying the same failed SKU would miss other variants.
+    const title = watchQuery(itemTitle(item));
+    const name =
+      item.confidence === 'page' ? title.replace(/\s[·/|]\s/g, ' ') : title.split(/\s[·/]\s/)[0];
+    return compact(withoutReference(name, item.brand, item.ref));
+  }
+  private searchByName() {
+    return button(
+      'Search Dials by name',
+      () => {
+        this.query = this.modelName();
+        this.engine = 'watches';
+        this.show('lookup');
+        void this.search();
+      },
+      'search',
+      'btn well full',
+    );
   }
   private drag(event: PointerEvent) {
     if (!event.isTrusted || event.button !== 0 || (event.target as Element).closest('button')) return;
@@ -335,7 +366,15 @@ export class Card {
     const compare = button('Compare', () => void this.compare(), 'columns', 'btn');
     const lookup = button(
       'Look up',
-      () => this.show('lookup'),
+      () => {
+        if (this.view !== 'lookup' && this.reading.watchLike && this.reading.item.ref) {
+          this.query = this.defaultQuery();
+          this.engine = 'watches';
+          this.results = [];
+          this.searchDone = false;
+        }
+        this.show('lookup');
+      },
       'search',
       'btn' + (this.view === 'lookup' ? ' selected' : ''),
     );
@@ -388,13 +427,18 @@ export class Card {
     const label = item.brand && !norm(name).startsWith(norm(item.brand)) ? item.brand : item.category;
     return div(
       'identity',
-      div(
-        '',
-        div('brand', label),
-        el('h2', name.length > 34 ? 'long' : '', name),
-        item.ref ? div('ref', item.ref) : null,
-      ),
+      div('', div('brand', label), el('h2', name.length > 34 ? 'long' : '', name), this.reference()),
     );
+  }
+  private reference() {
+    const { item } = this.reading;
+    if (!item.ref) return null;
+    const maker = manufacturerSource(item);
+    if (!maker) return div('ref', item.ref);
+    const label = maker.url.includes('.pdf#') ? 'Catalogue (PDF)' : 'Official page';
+    const link = external(label, maker.url, 'link maker');
+    link.title = maker.label + ' · ' + item.ref;
+    return div('around ref', text('', item.ref), link);
   }
   private choice(title: string, subtitle: string, act: () => void) {
     const b = button('', act, undefined, 'choice');
@@ -404,21 +448,36 @@ export class Card {
     );
     return b;
   }
-  private choose(w: Watch) {
+  private choose(w: Watch, ref?: string) {
+    const { item } = this.reading;
+    if (
+      this.view === 'lookup' &&
+      !this.reading.needsVariant &&
+      catalogWatch(item.brand, item.ref) === w
+    ) {
+      this.show('main');
+      return;
+    }
     const prev =
-      this.reading.choices.includes(w) && this.reading.item.confidence !== 'visual'
+      this.view === 'main' &&
+      this.reading.choices.includes(w) &&
+      this.reading.item.confidence !== 'visual'
         ? this.reading
         : undefined;
-    this.switchReading(watchReading(w, prev));
+    const reading = watchReading(w, prev);
+    if (ref) reading.item.ref = ref;
+    this.switchReading(reading);
   }
-  private modelOptions(watches: Watch[]) {
+  private modelOptions(watches: Watch[], ref?: string) {
     return div(
       'results',
       ...watches.map((w) =>
         this.choice(
           w.brand + ' ' + w.name,
-          w.ref + ' · ' + (w.specs.Diameter || w.specs.Width || w.specs['Case width'] || 'Details'),
-          () => this.choose(w),
+          (ref || w.ref) +
+            ' · ' +
+            (w.specs.Diameter || w.specs.Width || w.specs['Case width'] || 'Details'),
+          () => this.choose(w, ref),
         ),
       ),
     );
@@ -455,14 +514,18 @@ export class Card {
       );
     } else {
       pieces.push(...details(item));
-      if (!Object.keys(item.specs).length && !item.description && !item.price) {
+      const maker = manufacturerSource(item);
+      if (this.reading.needsVariant) pieces.push(el('p', 'notes', variantHint));
+      else if (!Object.keys(item.specs).length && !item.description && !item.price) {
         pieces.push(
           el(
             'p',
             'notes',
-            isMedia
-              ? 'This page has few identifying details. Frame an object or try a name.'
-              : 'Look up this phrase to find related facts and sources.',
+            maker
+              ? 'Open the official page for specifications from ' + maker.label + '.'
+              : isMedia
+                ? 'This page has few identifying details. Frame an object or try a name.'
+                : 'Look up this phrase to find related facts and sources.',
           ),
         );
       }
@@ -473,6 +536,8 @@ export class Card {
         watchLike &&
         item.ref &&
         item.confidence === 'page' &&
+        !this.reading.needsVariant &&
+        !maker &&
         !this.live &&
         (!item.specs.Diameter || !item.specs.Thickness)
       ) {
@@ -483,12 +548,14 @@ export class Card {
           'btn well full',
         );
         lookup.disabled = this.notice?.type === 'progress';
-        pieces.push(
-          lookup,
-          el('p', 'helper', 'Sends the brand, reference and chosen currency to Dials.'),
-        );
+        pieces.push(lookup, el('p', 'helper', 'Checks this reference and any available asking prices.'));
       }
-      if (item.price || priceData.quotes.length || (watchLike && item.ref)) {
+      if (watchLike && this.live && !this.live.source) pieces.push(this.searchByName());
+      if (
+        item.price ||
+        priceData.quotes.length ||
+        (watchLike && item.ref && !this.reading.needsVariant)
+      ) {
         pieces.push(pricePreview(priceData, () => this.show('prices')));
       } else if (!Object.keys(item.specs).length && item.confidence !== 'topic') {
         pieces.push(
@@ -515,14 +582,19 @@ export class Card {
     return pieces;
   }
   private priceView() {
-    const pieces: HTMLElement[] = [this.back('Prices'), div('notes', itemTitle(this.reading.item))];
     const { item, watchLike } = this.reading;
-    if (watchLike && item.ref) {
+    const pieces = [
+      this.back('Prices'),
+      div('', div('notes', itemTitle(item)), this.reference()),
+      ...prices(this.priceData),
+    ];
+    if (this.reading.needsVariant) pieces.push(el('p', 'notes', variantHint));
+    else if (watchLike && item.ref) {
       const btn = button(
         'Check Dials · ' + this.hooks.settings.currency,
         () => void this.checkOffers(),
         'search',
-        'solid full',
+        'btn well full',
       );
       btn.disabled = this.notice?.type === 'progress';
       if (!this.live)
@@ -531,15 +603,26 @@ export class Card {
           el(
             'p',
             'helper',
-            'Sends the brand, reference and chosen currency to Dials to find dated asking prices.',
+            'Checks this reference on Dials for dealer asking prices in ' +
+              this.hooks.settings.currency +
+              '.',
           ),
         );
       else if (this.live.source)
         pieces.push(external('Listings via Dials', this.live.source.url, 'source'));
     }
     if (this.live && !this.live.quotes.length)
-      pieces.push(el('p', 'notes', 'No matching asking prices found on Dials.'));
-    pieces.push(...prices(this.priceData));
+      pieces.push(
+        el(
+          'p',
+          'notes',
+          this.live.source
+            ? 'No asking prices for ' + item.ref + ' on Dials.'
+            : 'No exact reference match on Dials.',
+        ),
+      );
+    if (watchLike && (!item.ref || (this.live && !this.live.quotes.length)))
+      pieces.push(this.searchByName());
     return pieces;
   }
   private async checkOffers() {
@@ -557,10 +640,10 @@ export class Card {
       this.live = live;
       this.notice =
         !live.source && this.view === 'main'
-          ? { type: 'info', message: 'No exact result on Dials. Try Look up to search by model name.' }
+          ? { type: 'info', message: 'No exact reference match on Dials.' }
           : undefined;
       if (live.source) {
-        if (item.confidence === 'page') {
+        if (item.confidence === 'page' || !Object.keys(item.specs).length) {
           const next = liveReading(live, this.reading);
           if (next) {
             this.reading = next;
@@ -585,11 +668,51 @@ export class Card {
     }
   }
 
+  private currentReference(q: string) {
+    const { item } = this.reading;
+    return !!item.ref && this.reading.watchLike && norm(q) === norm(item.ref);
+  }
+
   private async search() {
     const q = compact(this.query, 100);
     if (q.length < 2) {
       this.setNotice('warning', 'Type a name or reference first.');
       return;
+    }
+    if (this.engine === 'watches') {
+      const { item } = this.reading;
+      const current = this.currentReference(q);
+      const match = lookupReference(q, current ? item.brand : undefined);
+      if (match?.needsVariant) {
+        this.body.querySelector('input')?.focus();
+        return;
+      }
+      if (current) {
+        if (manufacturerSource(item) || catalogWatch(item.brand, item.ref)) {
+          this.show('main');
+        } else {
+          this.show('prices');
+          if (!this.live) await this.checkOffers();
+        }
+        return;
+      }
+      if (match?.watch) {
+        this.choose(match.watch, match.ref);
+        return;
+      }
+      if (match?.product) {
+        const { brand, url } = match.product;
+        this.switchReading(
+          watchReading({
+            brand,
+            ref: match.ref,
+            name: brand,
+            specs: {},
+            sources: [{ label: brand, url }],
+          }),
+        );
+        return;
+      }
     }
     const request = this.next();
     this.results = [];
@@ -617,29 +740,21 @@ export class Card {
         if (this.current(request)) this.switchReading(topicReading(result, facts));
       } else {
         const live = await this.hooks.client.send('offers', {
-          ref: result.ref,
-          brand: result.brand,
+          modelId: result.id,
           currency: this.hooks.settings.currency,
         });
         if (!this.current(request)) return;
         const reading = liveReading(live);
         if (reading) this.switchReading(reading, live);
-        else this.setNotice('info', 'No unique reference found. Check the linked model on Dials.');
+        else this.setNotice('info', 'This model is unavailable. Check the link on Dials.');
       }
     } catch (e) {
       if (this.current(request)) this.setNotice('warning', errorMessage(e));
     }
   }
   private localResults(q: string) {
-    const parts = q.split(/\s+/).map(norm).filter(Boolean);
-    if (!parts.length) return [];
-    return watches
-      .filter((w) => {
-        const index = norm([w.brand, w.name, w.ref].join(' '));
-        return parts.every((p) => index.includes(p));
-      })
-      .sort((a, b) => Number(norm(b.ref) === norm(q)) - Number(norm(a.ref) === norm(q)))
-      .slice(0, 6);
+    const score = searchScore(watchQuery(q));
+    return ranked(watches, (w) => score(w.brand + ' ' + w.name, w.ref)).slice(0, 6);
   }
   private lookup() {
     const radio = (engine: typeof this.engine, label: string) =>
@@ -662,13 +777,35 @@ export class Card {
     input.autocomplete = 'off';
     input.placeholder = this.engine === 'watches' ? 'Watch name or reference' : 'Name or phrase';
     input.setAttribute('aria-label', 'Lookup query');
-    const local = div('local');
+    const local = div('results');
     const online = div('results');
+    const search = button('Search', () => void this.search(), undefined, 'solid');
+    const helper = div(
+      'helper',
+      this.engine === 'topics'
+        ? 'Search sends this text to Wikipedia.'
+        : 'Exact matches open here. Other searches use Dials.',
+    );
     const fill = () => {
+      input.title = input.value;
       local.replaceChildren();
-      const matches = this.engine === 'watches' ? this.localResults(input.value) : [];
-      local.hidden = !matches.length;
-      if (matches.length) local.append(div('overline', 'On this device'), this.modelOptions(matches));
+      if (this.engine !== 'watches') return;
+      const current = this.currentReference(input.value);
+      const exact = lookupReference(input.value, current ? this.reading.item.brand : undefined);
+      search.disabled = !!exact?.needsVariant;
+      if (exact?.needsVariant) {
+        local.append(
+          el('p', 'notes', 'Enter the full reference, including the dial or bracelet suffix.'),
+        );
+        return;
+      }
+      if (exact?.product) {
+        local.append(external(exact.product.brand + ' · ' + exact.ref, exact.product.url));
+        return;
+      }
+      const matches = exact?.watch ? [exact.watch] : current ? [] : this.localResults(input.value);
+      if (matches.length)
+        local.append(div('overline', 'On this device'), this.modelOptions(matches, exact?.ref));
     };
     fill();
     input.addEventListener('input', () => {
@@ -680,12 +817,7 @@ export class Card {
       online.replaceChildren();
       fill();
     });
-    const form = div(
-      'searchBox',
-      icon('search', 16),
-      input,
-      button('Search', () => void this.search(), undefined, 'solid'),
-    );
+    const form = div('searchBox', icon('search', 16), input, search);
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) {
         e.preventDefault();
@@ -694,12 +826,17 @@ export class Card {
     });
     const service = this.engine === 'topics' ? 'Wikipedia' : 'Dials';
     if (this.results.length) {
-      online.append(div('overline', service));
+      online.append(div('overline', this.engine === 'watches' ? 'Dials · Choose a reference' : service));
       for (const r of this.results) {
         const model = 'ref' in r;
+        const count = model ? r.listingCount : undefined;
+        const availability =
+          count === undefined
+            ? ''
+            : ' · ' + (count === 0 ? 'No listings' : count + (count === 1 ? ' listing' : ' listings'));
         const row = this.choice(
           model ? r.brand + ' ' + r.name : r.title,
-          model ? r.ref : r.description,
+          model ? r.ref + availability : r.description,
           () => void this.pickRemote(r),
         );
         online.append(div('around', row, external('', r.url, 'square')));
@@ -715,7 +852,7 @@ export class Card {
       this.back('Look up'),
       div('options', radio('watches', 'Watches'), radio('topics', 'Topics')),
       form,
-      div('helper', 'Search sends only this text to ' + service + '.'),
+      helper,
       online,
       local,
     ];

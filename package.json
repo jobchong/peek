@@ -16,7 +16,8 @@
     "format": "prettier --write src static tests scripts README.md package.json tsconfig.json playwright.config.ts --ignore-unknown",
     "package": "npm run build && node scripts/package.mjs",
     "verify:photos": "tsx src/visual/generate.ts --check",
-    "format:check": "prettier --check src static tests scripts README.md package.json tsconfig.json playwright.config.ts --ignore-unknown"
+    "format:check": "prettier --check src static tests scripts README.md package.json tsconfig.json playwright.config.ts --ignore-unknown",
+    "update:manufacturers": "tsx scripts/update-manufacturers.ts"
   },
   "devDependencies": {
     "@playwright/test": "1.66.1",

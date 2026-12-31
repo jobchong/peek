@@ -190,7 +190,7 @@ export function showSettings(root: HTMLElement, initial: Settings) {
       ),
       toggle(
         'Check Dials on pin',
-        'For an exact watch match, send the brand, reference and currency to Dials when you pin the card.',
+        'For a confirmed watch reference, check Dials for listings in your chosen currency when you pin the card.',
         prefs.autoMarket,
         (autoMarket) => save({ autoMarket }),
       ),
@@ -387,7 +387,7 @@ export function showSettings(root: HTMLElement, initial: Settings) {
       el(
         'p',
         'hint',
-        'Watch searches send your query to Dials. Topic searches use Wikipedia and Wikidata. These lookups do not send the page image or address.',
+        'Manufacturer links and catalog matches work offline. Online watch searches send the search terms to Dials. Topic searches use Wikipedia and Wikidata. These lookups omit the page image and address.',
       ),
     );
   }

@@ -29,6 +29,7 @@ export interface Item {
 export interface Reading {
   asking?: import('../extract/chrono24').AskingSample;
   fromFilter?: boolean;
+  needsVariant?: boolean;
   otherListings?: string;
   item: Item;
   choices: Watch[];
@@ -83,7 +84,10 @@ export type RequestMap = {
   change: [{ action: LibraryAction; item: Item }, Saved[]];
   compare: [Item, void];
   open: ['settings' | 'library', void];
-  offers: [{ ref: string; brand?: string; currency: string }, LiveWatch];
+  offers: [
+    { ref: string; brand?: string; currency: string } | { modelId: string; currency: string },
+    LiveWatch,
+  ];
   watches: [string, WatchSearchResult[]];
   topics: [string, Topic[]];
   facts: [string, Record<string, string>];

@@ -2,7 +2,7 @@ import { capture } from './crop';
 import { library, preferences, syncSites, updateLibrary } from './storage';
 import { activate } from './activate';
 import { topicFacts, topics } from './wiki';
-import { liveWatch, searchWatches } from '../market';
+import { liveModel, liveWatch, searchWatches } from '../market';
 import { inspectWithStudio } from '../shared/vision';
 import { sanitizeItem } from '../shared/library';
 import { studioOrigin, type RequestMap } from '../shared/types';
@@ -98,9 +98,13 @@ async function dispatch(m: Message, sender: chrome.runtime.MessageSender) {
       return;
     }
     case 'offers': {
+      const currency = compact(m.input.currency, 3);
+      if ('modelId' in m.input) {
+        const { modelId } = m.input;
+        return cached(JSON.stringify(['model', modelId, currency]), () => liveModel(modelId, currency));
+      }
       const ref = compact(m.input.ref, 50),
-        brand = compact(m.input.brand, 60),
-        currency = compact(m.input.currency, 3);
+        brand = compact(m.input.brand, 60);
       return cached(JSON.stringify(['offers', ref, brand, currency]), () =>
         liveWatch(ref, brand, currency),
       );

@@ -4,6 +4,8 @@ import { moonSwatches, pateks, pilots, reversos, royalOaks } from './collections
 import { nomosWatches } from './nomos';
 import { classics } from './classics';
 import { rolexVariants } from './rolex';
+import { masterMoons } from './moon';
+import { brandKey } from '../shared/utils';
 import type { Watch } from './model';
 
 export type { Watch };
@@ -25,6 +27,7 @@ export const watches: Watch[] = [
   ...pateks,
   ...pilots,
   ...reversos,
+  ...masterMoons,
   ...royalOaks,
   ...classics,
 ];
@@ -40,6 +43,12 @@ const normalize = (text: string) =>
     .toUpperCase()
     .replace(/[‐‑‒–—−]/g, '-');
 const compact = (text: string) => normalize(text).replace(/[^A-Z0-9]/g, '');
+const brands = [...new Set(watches.map((watch) => watch.brand))];
+export function titleBrand(title: string) {
+  const name = compact(title);
+  if (/^JLC\b/i.test(title)) return 'Jaeger-LeCoultre';
+  return brands.find((brand) => name.startsWith(compact(brand)));
+}
 const refs = new Map<string, Watch>();
 const partial = new Set<string>();
 const models = new Map(watches.map((w) => [w.ref, w]));
@@ -68,6 +77,11 @@ for (const watch of watches) {
     familyCode(watch, base, base.slice(1));
   }
   if (brand === 'Grand Seiko') alias(watch, ref + 'G');
+  if (brand === 'Jaeger-LeCoultre') {
+    const code = ref.replace(/^Q/, '');
+    alias(watch, 'Q' + code, 'JLQ' + code);
+    if (/^\d{7}$/.test(code)) alias(watch, code);
+  }
   if (brand === 'Seiko') {
     if (ref.startsWith('SKX')) alias(watch, ref + 'K1', ref + 'K2', ref + 'J1');
     else alias(watch, ref.slice(0, -2));
@@ -85,8 +99,22 @@ alias(models.get('RA-AC0M03S30B')!, 'RA-AC0M03S10B');
 alias(models.get('F-91W-1')!, 'F91W-1DF');
 alias(models.get('A168WA-1')!, 'A168W-1', 'A168WA-1W');
 alias(models.get('A158WA-1')!, 'A158W-1');
-alias(models.get('3858522')!, 'Q3858522');
 alias(models.get('PAM01312')!, 'PAM1312');
+
+// A selected model already has a structured identity. Only merge it with
+// a catalog entry when the entire reference is a known alias for that brand.
+export function catalogReference(ref: string): Watch | undefined {
+  const value = normalize(ref).trim();
+  if (value.length > 75 || !/^[A-Z\d][A-Z\d ./_-]*[A-Z\d]$/.test(value)) return;
+  const key = compact(value);
+  return partial.has(key) ? undefined : refs.get(key);
+}
+export function catalogWatch(brand?: string, ref?: string): Watch | undefined {
+  if (!brand || !ref) return;
+  const watch = catalogReference(ref);
+  if (!watch) return;
+  if (brandKey(watch.brand) === brandKey(brand)) return watch;
+}
 
 const longestKey = Math.max(...[...refs.keys()].map((ref) => ref.length));
 const accessoryPart =
@@ -173,7 +201,7 @@ function byReference(raw: string, text: string): WatchMatch | null {
         // Common prices, counts or ID fragments can look like e.g. 124 060.
         if (i !== j) {
           const written = raw.slice(start, index + part.length);
-          if (written !== watch.ref && !/^(?:385[ .]85[ .]22|556 010)$/.test(written)) continue;
+          if (written !== watch.ref && !/^(?:\d{3}[ .]\d{2}[ .]\d{2}|556 010)$/.test(written)) continue;
         }
         // NOMOS uses three digits. Bare numbers this short also occur on
         // almost every shopping page, so always require the maker or line.
@@ -191,6 +219,7 @@ function byReference(raw: string, text: string): WatchMatch | null {
       )
         continue;
       if (watch.brand === 'Tudor' && !key.endsWith('0001') && /^[ ._-]+0\d{3}\b/.test(after)) continue;
+      if (watch.brand === 'Jaeger-LeCoultre' && /^[-._/][A-Z0-9]/.test(after)) continue;
       if (watch.brand === 'Casio' && key !== compact(watch.ref) && /^[-._]\d/.test(after)) continue;
       if (watch.brand === 'Seiko' && /^[ ._-]+[KJP]\d\b/.test(after)) continue;
       candidate = watch;
@@ -544,10 +573,17 @@ function byName(text: string): Watch[] {
   return [...matches];
 }
 
-export function matchWatch(text: string): WatchMatch | null {
+export function matchWatch(text: string, listed?: { brand?: string; ref: string }): WatchMatch | null {
   const raw = normalize(text.slice(0, 4096));
   const words = raw.replace(/[^A-Z0-9]+/g, ' ').trim();
   if (!words || isAccessory(words)) return null;
+  // A labelled watch reference outranks every clue in the seller's title.
+  // Keep an unrecognised reference available for an exact online lookup.
+  if (listed) {
+    const watch = listed.brand ? catalogWatch(listed.brand, listed.ref) : catalogReference(listed.ref);
+    if (watch && !listed.brand && !compact(raw).includes(compact(watch.brand))) return null;
+    return watch ? { kind: 'reference', matches: [watch] } : null;
+  }
   // Some product pages repeat a base model in the title but include a more
   // specific dial or bracelet SKU elsewhere. Do not match the shorter code
   // when its explicit variant would inherit a different configuration's sale.

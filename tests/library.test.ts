@@ -14,6 +14,7 @@ import {
 } from '../src/shared/utils';
 import { watchItem, liveReading, visualReading, watchReading } from '../src/shared/reading';
 import { watches } from '../src/catalog';
+import { quotes } from '../src/dashboard/common';
 import { offlineQuotes, type Quote } from '../src/market';
 
 const tudor = watches.find((w) => w.ref === 'M79030N-0001')!;
@@ -160,4 +161,33 @@ test('visual guesses never assign a precise offer, automatic source or proven re
     }),
     undefined,
   );
+});
+
+test('a chosen model only inherits local prices with a complete reference and matching brand', () => {
+  const pick = (brand: string, ref: string) =>
+    liveReading({
+      brand,
+      ref,
+      name: 'Selected model',
+      specs: { Diameter: '37 mm' },
+      source: { label: 'Dials', url: 'https://dials.co/watches/example' },
+      quotes: [],
+    })!;
+  for (const [brand, ref] of [
+    ['Tudor', 'M79030N-0001-A'],
+    ['Tudor', '79030N'],
+    ['Omega', 'SBGA211'],
+    ['Seiko', 'SPB143J1-123'],
+  ]) {
+    const selected = pick(brand, ref);
+    assert.equal(selected.item.brand, brand);
+    assert.equal(selected.item.ref, ref);
+    assert.equal(selected.item.specs.Diameter, '37 mm');
+    assert.deepEqual(selected.quotes, []);
+    assert.deepEqual(quotes(selected.item), []);
+  }
+  const selected = pick('TUDOR', '79030N-0001');
+  assert.equal(selected.item.ref, tudor.ref);
+  assert.ok(selected.quotes.some((q) => q.type === 'sale'));
+  assert.deepEqual(quotes(selected.item), selected.quotes);
 });

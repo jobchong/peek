@@ -204,6 +204,10 @@ test('selected text beats the rest of its paragraph and offline lookup can undo 
   await card.getByRole('button', { name: 'Look up' }).click();
   const input = card.getByRole('textbox', { name: 'Lookup query' });
   await expect(input).toBeFocused();
+  await input.fill('blue tudro black bay 58 full set');
+  await expect(card.getByRole('button', { name: /Navy Blue.*M79030B-0001/ })).toBeVisible();
+  await input.fill('SBGA212');
+  await expect(card.getByText('On this device')).toHaveCount(0);
   await input.fill(tudor);
   await card.getByRole('button', { name: /Tudor Black Bay 58.*M79030N-0001/ }).click();
   await expect(card).toContainText(tudor);
@@ -217,6 +221,181 @@ test('selected text beats the rest of its paragraph and offline lookup can undo 
   await expect(card).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(card).toHaveCount(0);
+});
+
+test('a reference on Chrono24 opens one official watch offline and keeps asks separate from retail', async ({
+  peek,
+}) => {
+  const { page, card } = peek;
+  const origin = 'https://www.chrono24.sg';
+  const listing = origin + '/jaegerlecoultre/master-ultra-thin-moon--id123456.htm';
+  const family = '/jaegerlecoultre/ref-1368430.htm';
+  await page.route(listing, (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body:
+        '<main><h1>Jaeger-LeCoultre Master Ultra Thin Moon full set</h1>' +
+        '<div class="wt-listing-detail-page-price">S$8,009</div>' +
+        '<table class="watch-data-sheet"><tr><th>Listing code</th><td>ABCD123</td></tr>' +
+        '<tr><th>Brand</th><td>Jaeger-LeCoultre</td></tr>' +
+        '<tr><th>Reference number</th><td><a href="' +
+        family +
+        '">Q1368430</a></td></tr>' +
+        '<tr><th>Dealer product code</th><td>Q1368480</td></tr></table></main>',
+    }),
+  );
+  await page.goto(listing);
+  await peek.openToolbar();
+  await peek.pin('h1');
+  await expect(card).toContainText('Reference match');
+  await expect(card).toContainText('9.3 mm');
+  await expect(card).toContainText('70 h');
+  await expect(card).not.toContainText('Choose a match');
+  await expect(card).not.toContainText('Q1368480');
+  const maker = card.getByRole('link', { name: 'Official page' });
+  await expect(maker).toHaveAttribute(
+    'href',
+    'https://www.jaeger-lecoultre.com/sg-en/watches/master-ultra-thin/master-ultra-thin-moon-stainless-steel-q1368430',
+  );
+  await expect(maker).toHaveAttribute('referrerpolicy', 'no-referrer');
+  await card.getByRole('button', { name: 'Look up' }).click();
+  await expect(card.getByRole('textbox')).toHaveValue('Q1368430');
+  await expect(card.locator('.choice')).toHaveCount(1);
+  await card.getByRole('textbox').press('Enter');
+  await expect(card).toContainText('Reference match');
+  await card.getByRole('button', { name: 'Prices and history' }).click();
+  await expect(card).toContainText('SGD 8,009');
+  await expect(card).toContainText('SGD 17,200');
+  await expect(card).toContainText('Retail prices');
+  await expect(card.getByRole('link', { name: 'Chrono24' })).toHaveAttribute('href', origin + family);
+  await expect(card.getByRole('link', { name: 'WatchCharts' })).toHaveAttribute(
+    'href',
+    'https://marketplace.watchcharts.com/listings/watch_model/35898',
+  );
+  await expect(card.getByRole('button', { name: 'Search Dials by name' })).toHaveCount(0);
+  await card.getByRole('button', { name: 'Look up' }).click();
+  await card.getByRole('textbox').fill('SBGD201');
+  await expect(card.getByRole('link', { name: /Grand Seiko/ })).toHaveAttribute(
+    'href',
+    'https://www.grand-seiko.com/sg-en/collections/sbgd201j',
+  );
+  await card.getByRole('textbox').press('Enter');
+  await expect(card.getByRole('link', { name: 'Official page' })).toHaveAttribute(
+    'href',
+    'https://www.grand-seiko.com/sg-en/collections/sbgd201j',
+  );
+  await expect(card).not.toContainText('8,009');
+});
+
+test('a missed reference can be searched by name without transferring a seller price', async ({
+  peek,
+}) => {
+  await peek.visit();
+  const { page, card } = peek;
+  const title = 'Jaeger-LeCoultre Master Ultra Thin Moon';
+  const product = page.locator('#tudor');
+  await product.evaluate((el, title) => {
+    el.setAttribute('data-brand', 'Jaeger-LeCoultre');
+    el.setAttribute('data-reference', 'Q1368XXX');
+    el.querySelector('h2')!.textContent = title;
+    el.querySelector('img')!.alt = title;
+    el.querySelector('span')!.remove();
+    el.querySelector('.sale-price')!.textContent = 'S$8,009';
+  }, title + ' full set');
+
+  const model = {
+    id: 'silver',
+    slug: 'q1368430',
+    referenceNumber: 'Q1368430',
+    name: 'Master Ultra Thin Moon Stainless Steel / Silver',
+    brand: { name: 'Jaeger-LeCoultre', slug: 'jaeger-lecoultre' },
+    series: { slug: 'master-ultra-thin' },
+    listingCount: 1,
+  };
+  const requests: URL[] = [];
+  await page.context().route('https://api.dials.co/v1/**', (route) => {
+    const url = new URL(route.request().url());
+    requests.push(url);
+    if (url.pathname === '/v1/models') {
+      if (url.searchParams.get('id') === model.id)
+        return route.fulfill({ json: { data: [model], total: 1 } });
+      if (url.searchParams.get('q') === 'Master Ultra Thin Moon')
+        return route.fulfill({
+          json: {
+            data: [
+              {
+                ...model,
+                id: 'blue',
+                slug: 'q1368480',
+                referenceNumber: 'Q1368480',
+                name: 'Master Ultra Thin Moon Blue',
+                listingCount: 0,
+              },
+              model,
+            ],
+            total: 2,
+          },
+        });
+      return route.fulfill({ json: { data: [], total: 0 } });
+    }
+    if (url.pathname === '/v1/listings')
+      return route.fulfill({
+        json: {
+          data: [
+            {
+              id: 'ask',
+              modelId: model.id,
+              status: 'ACTIVE',
+              availability: 'IN_STOCK',
+              scrapedReference: model.referenceNumber,
+              lastSeenAt: '2026-06-01',
+              price: 9300,
+              currency: 'SGD',
+            },
+          ],
+        },
+      });
+    return route.fulfill({ json: { ...model, diameter: 39 } });
+  });
+  await peek.pin();
+  const prices = card.getByRole('button', { name: 'Prices and history' });
+  await prices.click();
+  expect(requests).toHaveLength(0);
+  await card.getByRole('button', { name: /Check Dials/ }).click();
+  await expect(card).toContainText('No exact reference match');
+  await expect(card).toContainText('SGD 8,009');
+  expect(requests.map((url) => url.searchParams.get('q'))).toEqual(['Q1368XXX']);
+  await card.getByRole('button', { name: 'Look up' }).click();
+  await expect(card.getByRole('textbox')).toHaveValue('Q1368XXX');
+  await expect(card.locator('.choice')).toHaveCount(0);
+  await card.getByRole('textbox').press('Enter');
+  await expect(card).toContainText('No exact reference match');
+  const search = card.getByRole('button', { name: 'Search Dials by name' });
+  await search.click();
+  await expect(card.getByRole('textbox', { name: 'Lookup query' })).toHaveValue(title);
+  const silver = card.getByRole('button', { name: /Q1368430 · 1 listing/ });
+  await expect(silver).toBeVisible();
+  await expect(card.getByRole('button', { name: /Q1368480 · No listings/ })).toBeVisible();
+  expect(requests).toHaveLength(2);
+  expect(requests[1].searchParams.get('brand')).toBe('jaeger-lecoultre');
+  await silver.click();
+  await expect(card).toContainText('Your selection');
+  expect([...requests[2].searchParams]).toEqual([['id', 'silver']]);
+  await prices.click();
+  await expect(card).toContainText('SGD 9,300');
+  await expect(card).not.toContainText('8,009');
+  await card.getByRole('button', { name: 'Back to details' }).click();
+  await card.getByRole('button', { name: 'Original item' }).click();
+  await expect(prices).toContainText('SGD 8,009');
+  await expect(prices).not.toContainText('9,300');
+  expect(await peek.saved()).toEqual([]);
+
+  await page.keyboard.press('Escape');
+  await product.evaluate((el) => el.removeAttribute('data-reference'));
+  await peek.pin();
+  await prices.click();
+  await expect(search).toBeVisible();
+  await expect(card.getByRole('button', { name: /Check Dials/ })).toHaveCount(0);
 });
 
 test('inspect mode captures a click without following the link, then cancels cleanly', async ({
@@ -430,4 +609,28 @@ test('open web components preserve the hovered product when the user clicks to p
   await peek.command({ action: 'fromMenu', srcUrl: peek.origin + '/item.svg' });
   await expect(card).toContainText(tudor);
   expect(downloads).toEqual([]);
+});
+
+test('long lookup queries leave the Search label on one line at full and narrow widths', async ({
+  peek,
+}) => {
+  await peek.visit();
+  await peek.pin();
+  const { page, card } = peek;
+  await card.getByRole('button', { name: 'Look up' }).click();
+  const input = card.getByRole('textbox', { name: 'Lookup query' });
+  const search = card.getByRole('button', { name: 'Search', exact: true });
+  await input.fill('Jaeger-LeCoultre Master Ultra Thin Moon full set');
+  for (const width of [1120, 320]) {
+    await page.setViewportSize({ width, height: 470 });
+    await expect(input).toBeInViewport({ ratio: 1 });
+    await expect(search).toBeInViewport({ ratio: 1 });
+    const lines = await search.evaluate((button) => {
+      const label = document.createRange();
+      label.selectNodeContents(button);
+      return label.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+    expect(await search.evaluate((button) => button.scrollWidth <= button.clientWidth)).toBe(true);
+  }
 });

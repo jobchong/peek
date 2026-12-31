@@ -12,10 +12,11 @@ export interface Quote {
 }
 
 export {
+  liveModel,
   liveWatch,
   liveCurrencies,
   searchWatches,
   type LiveWatch,
   type WatchSearchResult,
 } from './dials';
-export { marketGuide, offlineQuotes } from './observations';
+export { marketGuide, offlineQuotes, watchChartsListings } from './observations';

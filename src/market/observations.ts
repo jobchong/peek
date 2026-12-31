@@ -330,6 +330,27 @@ const sales: Quote[] = [
 
 const prices = [...sales, ...retailPrices].sort((a, b) => b.date.localeCompare(a.date));
 
+// WatchCharts Marketplace links verified against each model's displayed
+// reference. These are external listings, never observations or valuations.
+const watchChartsIds = new Map([
+  ['Q1368420', 6663],
+  ['Q1362520', 6661],
+  ['Q1368430', 35898],
+  ['Q1368480', 35899],
+  ['Q1248420', 35900],
+  ['Q1368471', 35901],
+  ['Q1362510', 35903],
+  ['Q1362580', 46348],
+  ['Q1362503', 46353],
+  ['Q1248421', 56510],
+  ['Q1362512', 57401],
+]);
+
+export function watchChartsListings(ref: string) {
+  const id = watchChartsIds.get(ref);
+  if (id) return 'https://marketplace.watchcharts.com/listings/watch_model/' + id;
+}
+
 // Links only. The history pages contain their own current estimates, as
 // distinct from the individually sourced auction examples above.
 const guides = new Map<string, string>([

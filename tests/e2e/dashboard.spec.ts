@@ -18,6 +18,8 @@ test('comparing an unsaved card starts with its details and offers other local w
   await expect(page).toHaveURL(/dashboard\.html#compare$/);
   await expect(page.getByText('M79030N-0001', { exact: true })).toBeVisible();
   const input = page.getByRole('searchbox');
+  await input.fill('snowflkae grand seiko');
+  await expect(page.getByRole('button', { name: /Grand Seiko Snowflake SBGA211/ })).toBeVisible();
   await input.fill('snowflake');
   await page.getByRole('button', { name: /Grand Seiko Snowflake SBGA211/ }).click();
   const table = page.getByRole('table');
@@ -78,7 +80,10 @@ test('saved details show observations and sources, feed comparison and confirm r
   await expect(page.getByRole('heading', { name: 'Compare', exact: true })).toBeVisible();
   await expect(page.getByText('M79030N-0001', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Saved items' }).click();
-  await page.getByRole('searchbox', { name: 'Search saved items' }).fill('no matching item');
+  const input = page.getByRole('searchbox', { name: 'Search saved items' });
+  await input.fill('Tudro BB58');
+  await expect(details).toContainText('M79030N-0001');
+  await input.fill('no matching item');
   await page.getByRole('button', { name: 'Clear search' }).click();
   await details.getByRole('button', { name: 'Remove', exact: true }).click();
   await details.getByRole('button', { name: 'Cancel' }).click();

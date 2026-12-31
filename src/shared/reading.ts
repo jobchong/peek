@@ -1,7 +1,8 @@
-import { matchWatch, type Watch } from '../catalog';
+import { catalogReference, catalogWatch, matchWatch, titleBrand, type Watch } from '../catalog';
+import { manufacturerProduct, needsVariant } from '../catalog/manufacturers';
 import { offlineQuotes, type LiveWatch } from '../market';
 import type { Evidence } from '../extract';
-import type { Guess, Item, Reading, Topic } from './types';
+import type { Guess, Item, Reading, Source, Topic } from './types';
 import { cleanSpecs, compact, hostname, norm, pageLink, safeLink } from './utils';
 
 const categories: [string, RegExp][] = [
@@ -48,6 +49,23 @@ export function orderSpecs(input: Record<string, string>): Record<string, string
   const rank = (key: string) => (sequence.includes(key) ? sequence.indexOf(key) : sequence.length);
   return Object.fromEntries(Object.entries(input).sort(([a], [b]) => rank(a) - rank(b)));
 }
+
+// Only promote links from the bundled manufacturer index or attributed
+// catalog entries. A seller cannot supply the destination of this link.
+export function manufacturerSource(item: Item): Source | undefined {
+  const { ref, brand } = item;
+  if (!ref || !brand || item.category !== 'Watch') return;
+  if (item.confidence === 'page' && needsVariant(brand, ref)) return;
+  const product = manufacturerProduct(ref, brand);
+  if (product) return { label: product.brand, url: product.url };
+  const watch = catalogWatch(brand, ref);
+  return watch?.sources.find(
+    (s) =>
+      s.label === watch.brand ||
+      s.label === watch.brand + ' USA' ||
+      s.label.startsWith(watch.brand + ' · '),
+  );
+}
 export function watchItem(w: Watch, confidence: Item['confidence'], original?: Item): Item {
   return {
     id: 'watch:' + norm(w.brand) + ':' + norm(w.ref),
@@ -86,12 +104,13 @@ export function watchReading(
   original?: Reading,
   confidence: Item['confidence'] = 'selected',
 ): Reading {
+  const catalog = catalogWatch(w.brand, w.ref);
   return {
     item: watchItem(w, confidence, original?.item),
     choices: [],
     watchLike: true,
     isMedia: original?.isMedia ?? false,
-    quotes: offlineQuotes(w.ref),
+    quotes: catalog ? offlineQuotes(catalog.ref) : [],
     asking: original?.asking,
     fromFilter: original?.fromFilter,
     otherListings: original?.otherListings,
@@ -102,15 +121,24 @@ export function readEvidence(e: Evidence, currentUrl: string): Reading {
   const facts = cleanSpecs(e.facts);
   const title = compact(e.title, 150) || labels[e.kind];
   const localText = [e.brand, title, e.reference, e.text].filter(Boolean).join(' ').slice(0, 4000);
-  const watch = matchWatch(localText);
-  const category = e.watch
-    ? 'Watch'
-    : (categories.find(([, pattern]) =>
-        pattern.test([e.brand, title, Object.keys(facts).join(' ')].join(' ')),
-      )?.[0] ?? labels[e.kind]);
+  const suppliedBrand = compact(e.brand, 55) || (e.watch ? titleBrand(title) : undefined);
+  const product =
+    suppliedBrand || e.selected
+      ? manufacturerProduct(e.reference || (e.selected ? title : ''), suppliedBrand)
+      : undefined;
+  const brand = suppliedBrand || product?.brand;
+  const ref = compact(e.reference, 75) || product?.ref;
+  const listed =
+    ref && (e.watch || product || (brand && catalogReference(ref))) ? { brand, ref } : undefined;
+  const incomplete = needsVariant(brand, ref);
+  const watch = incomplete ? null : matchWatch(localText, listed);
+  const category =
+    e.watch || product || incomplete
+      ? 'Watch'
+      : (categories.find(([, pattern]) =>
+          pattern.test([e.brand, title, Object.keys(facts).join(' ')].join(' ')),
+        )?.[0] ?? labels[e.kind]);
   const url = pageLink(e.url) || pageLink(currentUrl);
-  const brand = compact(e.brand, 55) || undefined,
-    ref = compact(e.reference, 75) || undefined;
   const description = compact(e.description, 420);
   const identity =
     brand && ref
@@ -126,7 +154,7 @@ export function readEvidence(e: Evidence, currentUrl: string): Reading {
     ref,
     description: description && norm(description) !== norm(title) ? description : undefined,
     specs: orderSpecs(facts),
-    sources: [],
+    sources: product ? [{ label: product.brand, url: product.url }] : [],
     price: e.price,
   };
   const reading: Reading = {
@@ -134,6 +162,7 @@ export function readEvidence(e: Evidence, currentUrl: string): Reading {
     choices: [],
     asking: e.asking,
     fromFilter: e.fromFilter,
+    needsVariant: incomplete,
     otherListings: e.otherListings,
     watchLike: category === 'Watch' || !!watch,
     isMedia:
@@ -143,39 +172,31 @@ export function readEvidence(e: Evidence, currentUrl: string): Reading {
     quotes: [],
   };
   if (watch?.kind === 'ambiguous') reading.choices = watch.matches;
-  else if (watch?.matches[0])
-    return watchReading(watch.matches[0], reading, e.fromFilter ? 'suggestion' : watch.kind);
+  else if (watch?.matches[0]) {
+    const result = watchReading(watch.matches[0], reading, e.fromFilter ? 'suggestion' : watch.kind);
+    if (listed) result.item.ref = ref;
+    return result;
+  }
   return reading;
 }
 
 export function liveReading(live: LiveWatch, prev?: Reading): Reading | undefined {
   if (!live.brand || !live.name || !live.ref || !live.source || !safeLink(live.source.url)) return;
-  const match = matchWatch(live.brand + ' ' + live.ref);
-  if (match?.kind === 'reference' && match.matches[0]) {
-    const r = watchReading(match.matches[0], prev);
-    r.quotes.push(...live.quotes);
-    r.item.sources = [...r.item.sources, live.source];
-    return r;
-  }
-  return {
-    item: watchItem(
-      {
-        name: compact(live.name, 130),
-        ref: compact(live.ref, 65),
-        brand: compact(live.brand, 60),
-        sources: [live.source],
-        specs: live.specs,
-      },
-      'selected',
-      prev?.item,
-    ),
-    watchLike: true,
-    isMedia: prev?.isMedia ?? false,
-    choices: [],
-    quotes: live.quotes,
-    asking: prev?.asking,
-    otherListings: prev?.otherListings,
+  const watch = catalogWatch(live.brand, live.ref);
+  const model = watch ?? {
+    name: compact(live.name, 130),
+    ref: compact(live.ref, 65),
+    brand: compact(live.brand, 60),
+    sources: [],
+    specs: live.specs,
   };
+  const confidence = prev?.fromFilter ? 'suggestion' : prev?.item.ref ? 'reference' : 'selected';
+  const reading = watchReading(model, prev, confidence);
+  if (prev?.item.ref) reading.item.ref = prev.item.ref;
+  const maker = !watch && manufacturerSource(reading.item);
+  reading.item.sources = [...model.sources, ...(maker ? [maker] : []), live.source];
+  reading.quotes.push(...live.quotes);
+  return reading;
 }
 
 export function topicReading(topic: Topic, facts: Record<string, string>): Reading {

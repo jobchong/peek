@@ -9,6 +9,20 @@ export function norm(value: string): string {
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, '');
 }
+export function brandKey(brand: string): string {
+  const key = norm(brand.normalize('NFD').replace(/\p{M}/gu, ''));
+  if (key === 'jlc') return 'jaegerlecoultre';
+  if (key === 'nomos' || key === 'nomosglashuette') return 'nomosglashutte';
+  return key;
+}
+// Chrono24 may display Q1368420 but link to ref-1368420. Only accept
+// this alternative spelling for Jaeger-LeCoultre's seven-digit references.
+export function referenceKey(brand: string, ref: string): string {
+  const key = norm(ref);
+  if (brandKey(brand) === 'jaegerlecoultre') return key.replace(/^(?:jl)?q(?=\d{7}$)/, '');
+  if (/^(?:Tudor|Rolex)$/i.test(brand)) return key.replace(/^m(?=\d)/, '');
+  return key;
+}
 export function compact(value: unknown, max = 100): string {
   if (typeof value !== 'string') return '';
   return value

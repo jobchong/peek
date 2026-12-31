@@ -2,7 +2,14 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { watches } from '../src/catalog';
 import { rolexVariants } from '../src/catalog/rolex';
-import { liveCurrencies, liveWatch, marketGuide, offlineQuotes, searchWatches } from '../src/market';
+import {
+  liveCurrencies,
+  liveModel,
+  liveWatch,
+  marketGuide,
+  offlineQuotes,
+  searchWatches,
+} from '../src/market';
 
 test('bundled prices are dated, sourced, immutable examples for the exact reference', () => {
   const ref = 'M79030N-0001';
@@ -147,7 +154,7 @@ test('Dials sends only the reference and filters and keeps asks dated and attrib
   const calls = stub(t, (url) => {
     if (url.pathname === '/v1/models') {
       assert.equal(url.searchParams.get('q'), '124060');
-      assert.equal(url.searchParams.get('brand'), 'rolex');
+      assert.equal(url.searchParams.has('brand'), false);
       return { data: [submariner], total: 1 };
     }
     if (url.pathname === '/v1/models/rolex/124060-0001') {
@@ -273,13 +280,19 @@ test('short references use a recognized brand filter without forwarding arbitrar
     series: { slug: 'orion' },
     listingCount: 0,
   };
-  const calls = stub(t, (url) => (url.pathname === '/v1/models' ? { data: [model], total: 1 } : model));
+  const calls = stub(t, (url) => {
+    if (url.pathname !== '/v1/models') return model;
+    if (!url.searchParams.has('brand')) return { data: [], total: 194 };
+    return { data: [model], total: 1 };
+  });
   assert.equal((await liveWatch('389', 'NOMOS')).ref, '389');
-  assert.equal(calls[0].searchParams.get('brand'), 'nomos-glashutte');
+  assert.equal(calls[0].searchParams.has('brand'), false);
+  assert.equal(calls[1].searchParams.get('brand'), 'nomos-glashutte');
   assert.equal((await searchWatches('NOMOS Glashuette Orion'))[0].ref, '389');
-  assert.equal(calls[2].searchParams.get('q'), 'Orion');
+  assert.equal(calls[3].searchParams.get('q'), 'Orion');
   assert.equal((await liveWatch('389', 'Private page title')).source, undefined);
-  assert.equal(calls[3].searchParams.has('brand'), false);
+  assert.equal(calls[4].searchParams.has('brand'), false);
+  assert.equal(calls.length, 5);
 });
 
 test('search supports brand + model queries, normalizes Omega PICs, and drops unknown fields', async (t) => {
@@ -295,6 +308,8 @@ test('search supports brand + model queries, normalizes Omega PICs, and drops un
   assert.equal(calls[0].searchParams.get('brand'), 'rolex');
   assert.deepEqual(results, [
     {
+      id: 'model',
+      listingCount: 2,
       brand: 'Rolex',
       ref: '124060-0001',
       name: 'Submariner No-Date',
@@ -311,11 +326,155 @@ test('search supports brand + model queries, normalizes Omega PICs, and drops un
 
 test('bad inputs make no request and network errors are distinct from missing records', async (t) => {
   const calls = stub(t, () => new Response(null, { status: 429 }));
-  for (const query of ['https://shop.test/private/124060', 'user@example.com', ' ', 'x'.repeat(101)]) {
+  for (const query of [
+    'https://shop.test/private/124060',
+    'user@example.com',
+    'Ｕｓｅｒ＠ｅｘａｍｐｌｅ．ｃｏｍ',
+    ' ',
+    'x'.repeat(101),
+  ]) {
     assert.deepEqual(await searchWatches(query), []);
     assert.deepEqual((await liveWatch(query)).quotes, []);
   }
   assert.deepEqual((await liveWatch('124060', 'Rolex', 'XYZ')).quotes, []);
   assert.equal(calls.length, 0);
   await assert.rejects(liveWatch('124060'), /429/);
+});
+
+test('a generic watch label cannot be mistaken for the brand Swatch', async (t) => {
+  const calls = stub(t, () => ({ data: [submariner], total: 1 }));
+  assert.equal((await searchWatches('Watch 124060'))[0].ref, submariner.referenceNumber);
+  assert.equal(calls[0].searchParams.has('brand'), false);
+  assert.equal(calls[0].searchParams.get('q'), '124060');
+});
+
+const moon = {
+  id: 'moon',
+  brand: { name: 'Jaeger-LeCoultre', slug: 'jaeger-lecoultre' },
+  series: { slug: 'master-ultra-thin' },
+  name: 'Master Ultra Thin Moon Stainless Steel / Silver',
+  referenceNumber: 'Q1368430',
+  slug: 'q1368430',
+  listingCount: 0,
+};
+
+test('a Chrono24 reference uses no seller title and prefers the literal JLC model', async (t) => {
+  const older = { ...moon, id: 'old', referenceNumber: '1368420', slug: '1368420' };
+  const numeric = { ...moon, id: 'other', referenceNumber: '1368430', slug: '1368430' };
+  const calls = stub(t, (url) => {
+    if (url.pathname === '/v1/models') {
+      assert.equal(url.searchParams.has('brand'), false);
+      const data = [numeric, older, moon, { ...moon, id: 'different-maker', brand: submariner.brand }];
+      return { data, total: data.length };
+    }
+    return [older, numeric, moon].find((model) => url.pathname.endsWith('/' + model.slug));
+  });
+  assert.equal((await liveWatch('Q1368420', moon.brand.name)).ref, '1368420');
+  assert.equal((await liveWatch('Q1368430', moon.brand.name)).ref, 'Q1368430');
+  assert.equal((await liveWatch('1368430', moon.brand.name)).ref, '1368430');
+  assert.equal((await liveWatch('Q1368480', moon.brand.name)).source, undefined);
+  assert.deepEqual(
+    calls.filter((u) => u.pathname === '/v1/models').map((u) => u.searchParams.get('q')),
+    ['1368420', '1368430', '1368430', '1368480'],
+  );
+  assert.equal(calls.length, 7);
+});
+
+test('a seller title searches the model within its brand and surfaces listed variants first', async (t) => {
+  const blue = {
+    ...moon,
+    id: 'blue',
+    name: 'Master Ultra Thin Moon Blue',
+    referenceNumber: 'Q1368480',
+    slug: 'q1368480',
+    listingCount: 3,
+  };
+  const calls = stub(t, () => ({
+    data: [moon, blue, { ...moon, id: 'other', brand: submariner.brand, listingCount: 99 }],
+    total: 3,
+  }));
+  const results = await searchWatches('Jaeger-LeCoultre Master Ultra Thin Moon full set');
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].searchParams.get('brand'), 'jaeger-lecoultre');
+  assert.equal(calls[0].searchParams.get('q'), 'Master Ultra Thin Moon');
+  assert.deepEqual(
+    results.map(({ id, listingCount }) => [id, listingCount]),
+    [
+      ['blue', 3],
+      ['moon', 0],
+    ],
+  );
+});
+
+test('Dials broadens a missed name, then requires all model terms even for fuzzy suggestions', async (t) => {
+  const calls = stub(t, (url) => {
+    assert.equal(url.searchParams.get('brand'), 'jaeger-lecoultre');
+    if (url.searchParams.get('q') !== 'Master') return { data: [], total: 0 };
+    return {
+      data: [{ ...moon, name: 'Master Ultra Thin Calendar', id: 'wrong', listingCount: 12 }, moon],
+      total: 2,
+    };
+  });
+  for (const query of ['JLC Moon Master Ulrta Thin', 'Master Ultra Thin Moon Jaeger LeCoultre']) {
+    const results = await searchWatches(query);
+    assert.deepEqual(
+      results.map((item) => item.ref),
+      ['Q1368430'],
+    );
+  }
+  assert.equal(calls.length, 4);
+  assert.equal(calls[0].searchParams.get('q'), 'Moon Master Ulrta Thin');
+  assert.equal(calls[1].searchParams.get('q'), 'Master');
+});
+
+test('single-word typos use a bounded fallback, while references are never spell-corrected', async (t) => {
+  const calls = stub(t, (url) => {
+    if (url.searchParams.get('q') === 'Subma') return { data: [submariner], total: 1 };
+    return { data: [], total: 0 };
+  });
+  assert.equal((await searchWatches('Rolxe Submarienr'))[0].ref, '124060-0001');
+  assert.equal(calls[1].searchParams.get('brand'), 'rolex');
+  assert.equal(calls.length, 2);
+  assert.deepEqual(await searchWatches('Rolex 124060-0002'), []);
+  assert.deepEqual(await searchWatches('full set'), []);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(await searchWatches('JLC One Two Three Four Five'), []);
+  assert.equal(calls.length, 6);
+});
+
+test('a chosen Dials model is resolved by ID alone and keeps only its verified offers', async (t) => {
+  const calls = stub(t, (url) => {
+    if (url.pathname === '/v1/models') {
+      assert.deepEqual([...url.searchParams], [['id', submariner.id]]);
+      return { data: [submariner], total: 1 };
+    }
+    if (url.pathname === '/v1/listings')
+      return { data: [listing, { ...listing, id: 'unrelated', modelId: 'other' }] };
+    return { ...submariner, diameter: 41 };
+  });
+  const picked = await liveModel(submariner.id, 'SGD');
+  assert.equal(calls.length, 3);
+  assert.equal(picked.specs.Diameter, '41 mm');
+  assert.deepEqual(
+    picked.quotes.map((q) => [q.ref, q.amount]),
+    [['124060-0001', 13000]],
+  );
+});
+
+test('a bad, missing, ambiguous or mismatched ID cannot resolve to a different watch', async (t) => {
+  let total = 1;
+  const calls = stub(t, (url) =>
+    url.pathname === '/v1/models' ? { data: [moon], total } : { ...moon, id: 'different' },
+  );
+  for (const id of ['', 'id?key=value', '../model', 'https://example.com', 'a'.repeat(101)])
+    assert.equal((await liveModel(id, 'SGD')).source, undefined);
+  assert.equal((await liveModel(moon.id, 'XYZ')).source, undefined);
+  assert.equal(calls.length, 0);
+  assert.equal((await liveModel('other', 'SGD')).source, undefined);
+  total = 2;
+  assert.equal((await liveModel(moon.id, 'SGD')).source, undefined);
+  assert.equal(calls.length, 2);
+  total = 1;
+  assert.equal((await liveModel(moon.id, 'SGD')).source, undefined);
+  assert.equal(calls.length, 4);
 });

@@ -1,4 +1,5 @@
-import { marketGuide, type Quote } from '../market';
+import { catalogWatch } from '../catalog';
+import { marketGuide, watchChartsListings, type Quote } from '../market';
 import type { Item, Reading } from '../shared/types';
 import { compact, dateLabel, formatPrice, hostname, money, partitionQuotes } from '../shared/utils';
 import { button, div, el, external, icon, text } from './dom';
@@ -138,7 +139,11 @@ export function pricePreview(reading: Reading, go: () => void) {
           'aux',
           text(
             'label',
-            (latest.type === 'sale' ? 'Auction' : typeName(latest.type)) +
+            (latest.type === 'sale'
+              ? 'Auction'
+              : latest.type === 'retail'
+                ? 'Retail'
+                : typeName(latest.type)) +
               ' · ' +
               dateLabel(latest.date),
           ),
@@ -246,8 +251,14 @@ export function prices(reading: Reading) {
     if (!item.price.currency || item.price.currency === 'XXX')
       pieces.push(el('p', 'helper', 'Currency unclear. This quote is excluded from price history.'));
   }
-  if (reading.otherListings)
-    pieces.push(external('More listings for this reference on Chrono24', reading.otherListings));
+  const watch = reading.watchLike && !reading.needsVariant && catalogWatch(item.brand, item.ref);
+  const watchCharts = watch && watchChartsListings(watch.ref);
+  if (reading.otherListings || watchCharts) {
+    const links = div('listingLinks');
+    if (reading.otherListings) links.append(external('Chrono24', reading.otherListings, 'btn well'));
+    if (watchCharts) links.append(external('WatchCharts', watchCharts, 'btn well'));
+    pieces.push(div('', div('overline', 'Listings for this reference'), links));
+  }
   if (reading.asking) {
     const { count, currency, low, median, high, url } = reading.asking;
     pieces.push(
@@ -307,14 +318,12 @@ export function prices(reading: Reading) {
     group.append(ledger);
     pieces.push(group);
   }
-  if (!groups.length && !reading.asking)
+  if (!groups.length && !reading.asking && !reading.watchLike)
     pieces.push(
       el(
         'p',
         'notes',
-        reading.watchLike
-          ? 'No other prices on file for this reference.'
-          : 'Save this item to keep a local history. Pin it again later to record the next listed price.',
+        'Save this item to keep a local history. Pin it again later to record the next listed price.',
       ),
     );
   if (groups.length)
@@ -325,7 +334,7 @@ export function prices(reading: Reading) {
         'Prices reflect specific examples. Condition, tax and fees vary. Listings can expire.',
       ),
     );
-  const guide = item.ref && reading.watchLike ? marketGuide(item.ref) : null;
+  const guide = watch && marketGuide(watch.ref);
   if (guide) pieces.push(external('Price history on Watch Markets', guide.url, 'source bordered'));
   return pieces;
 }
