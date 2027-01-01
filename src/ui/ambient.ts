@@ -3,15 +3,15 @@ import type { Story } from '../extract/story';
 import type { Box } from '../shared/types';
 import { button, div } from './dom';
 import { previewSide, storyAnchor } from './placement';
-import { painted, visibleBox } from './visible';
+import { attach, pageMotion, painted, visibleBox } from './visible';
 
 type Point = { x: number; y: number };
 
 function corners(rect: DOMRect, story?: Story) {
-  const left = Math.round(rect.left + 21);
-  const right = Math.round(rect.right - 21);
-  const top = Math.round(rect.top + Math.min(rect.height / 2, 21));
-  const bottom = Math.round(rect.bottom - 21);
+  const left = rect.left + 21;
+  const right = rect.right - 21;
+  const top = rect.top + Math.min(rect.height / 2, 21);
+  const bottom = rect.bottom - 21;
   // Keep the eye close to the preview even on wide photos in the right column.
   const preferLeft = story && previewSide(rect, innerWidth) === 'left';
   const xs = preferLeft ? [left, right] : [right, left];
@@ -61,6 +61,8 @@ export class Ambient {
   private candidates: Element[] = [];
   private locked?: Element;
   private closeTimer?: number;
+  private scrolling = new Set<Node>();
+  private scrollTimer?: number;
   private loaded: (e: Event) => void;
   constructor(
     private inspect: (target: Element, pin: boolean) => void,
@@ -100,6 +102,8 @@ export class Ambient {
     clearTimeout(this.timer);
     this.timer = undefined;
     clearTimeout(this.closeTimer);
+    clearTimeout(this.scrollTimer);
+    this.scrolling.clear();
     this.observer.disconnect();
     this.resize.disconnect();
     document.removeEventListener('load', this.loaded, true);
@@ -116,6 +120,24 @@ export class Ambient {
     if (!target || !this.stories.get(target)) return;
     const eye = this.markers.get(target)?.getBoundingClientRect();
     if (eye) return storyAnchor(photo, eye, innerWidth);
+  }
+  // Only the document can carry a marker along. Inside any other scroller, or
+  // on a sticky item, hide the marker until the movement ends.
+  scrolled(container: Node) {
+    if (!this.active) return;
+    this.scrolling.add(container);
+    for (const [target, marker] of this.markers)
+      marker.classList.toggle('moving', this.adrift(target, pageMotion(target)));
+    clearTimeout(this.scrollTimer);
+    this.scrollTimer = window.setTimeout(() => {
+      this.scrolling.clear();
+      this.position();
+    }, 140);
+  }
+  private adrift(target: Element, motion: ReturnType<typeof pageMotion>) {
+    for (const container of this.scrolling)
+      if (container === document ? motion === 'sticky' : container.contains(target)) return true;
+    return false;
   }
   moves(container: Element) {
     return this.active && this.candidates.some((target) => container.contains(target));
@@ -198,12 +220,14 @@ export class Ambient {
       visible.set(target, point);
       if (visible.size >= 18) break;
     }
+    const motions = new Map([...visible.keys()].map((target) => [target, pageMotion(target)]));
     // Finish reading page geometry before moving any of the markers.
     for (const [target, point] of visible) {
       const story = this.stories.get(target);
       const marker = this.markers.get(target) ?? this.mark(target);
-      marker.style.left = point.x + 'px';
-      marker.style.top = point.y + 'px';
+      const motion = motions.get(target)!;
+      attach(marker, host, point.x, point.y, motion === 'fixed');
+      marker.classList.toggle('moving', this.adrift(target, motion));
       marker.classList.toggle('story', !!story);
       marker.setAttribute(
         'aria-label',

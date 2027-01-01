@@ -46,6 +46,28 @@ function parentOf(el: Element): Element | null {
   return el.assignedSlot || el.parentElement || (el.getRootNode() as ShadowRoot).host || null;
 }
 
+// How an element behaves while the document scrolls.
+export function pageMotion(el: Element): 'page' | 'fixed' | 'sticky' {
+  let motion: 'page' | 'sticky' = 'page';
+  for (let node: Element | null = el; node; node = parentOf(node)) {
+    const { position } = getComputedStyle(node);
+    if (position === 'fixed') return 'fixed';
+    if (position === 'sticky') motion = 'sticky';
+  }
+  return motion;
+}
+
+// Position a node in document coordinates, so the browser scrolls it together
+// with the page. Moving it from a scroll handler always trails by a frame.
+// The host sits at the document origin and has no size of its own.
+export function attach(node: HTMLElement, host: Element, x: number, y: number, fixed: boolean) {
+  const origin = fixed ? { left: 0, top: 0 } : host.getBoundingClientRect();
+  node.classList.toggle('fixed', fixed);
+  // Round after removing the scroll offset, or the node jitters by a pixel.
+  node.style.left = Math.round(x - origin.left) + 'px';
+  node.style.top = Math.round(y - origin.top) + 'px';
+}
+
 // A lazy photo reserves its space before there is anything to look at.
 export function painted(el: Element) {
   if (!el.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;

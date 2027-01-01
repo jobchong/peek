@@ -753,12 +753,19 @@ details[open] > summary {
   background: #02060566;
   object-fit: contain;
 }
-.marker,
 .guide,
 .zone,
-.target,
-.shield {
+.shield,
+.marker.fixed,
+.target.fixed {
   position: fixed;
+}
+.marker,
+.target {
+  position: absolute;
+}
+.marker.moving {
+  visibility: hidden;
 }
 .marker {
   pointer-events: auto;

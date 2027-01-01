@@ -7,7 +7,7 @@ import css from './overlay.css';
 import { Ambient } from './ambient';
 import { Card } from './card';
 import { button, div, el, icon } from './dom';
-import { visibleBox } from './visible';
+import { attach, pageMotion, visibleBox } from './visible';
 
 const edge = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 function frameBox(node: HTMLElement, r: Box) {
@@ -100,7 +100,7 @@ export class Overlay {
       shadow.append(style);
     }
     this.host.style.cssText =
-      'all:initial!important;display:block!important;position:fixed!important;inset:0!important;z-index:2147483647!important;pointer-events:none!important;visibility:visible!important;background:none!important;color-scheme:dark!important;isolation:isolate!important;';
+      'all:initial!important;display:block!important;position:absolute!important;top:0!important;left:0!important;width:0!important;height:0!important;z-index:2147483647!important;pointer-events:none!important;visibility:visible!important;background:none!important;color-scheme:dark!important;isolation:isolate!important;';
     shadow.append(this.root);
     this.targetOutline.hidden = true;
     this.root.append(this.ambient.node, this.targetOutline);
@@ -121,7 +121,14 @@ export class Overlay {
     );
     window.addEventListener('blur', () => this.release(), { signal });
     window.addEventListener('resize', () => this.schedule(), { signal });
-    window.addEventListener('scroll', () => this.schedule(), { ...opts, passive: true });
+    window.addEventListener(
+      'scroll',
+      (e) => {
+        if (e.target instanceof Node) this.ambient.scrolled(e.target);
+        this.schedule();
+      },
+      { ...opts, passive: true },
+    );
     // Carousels usually slide with a CSS transition, which fires no scroll event.
     for (const type of ['transitionrun', 'transitionend', 'transitioncancel'] as const)
       document.addEventListener(type, (e) => this.follow(e), opts);
@@ -328,7 +335,18 @@ export class Overlay {
       return;
     }
     this.targetOutline.hidden = false;
-    frameBox(this.targetOutline, { x: b.x - 3, y: b.y - 3, width: b.width + 6, height: b.height + 6 });
+    // A drawn area belongs to the screen, and an outline belongs to its item.
+    const fixed = !!this.chosenArea || !this.cardTarget || pageMotion(this.cardTarget) === 'fixed';
+    // Stay within the document so the outline never adds a scrollbar.
+    const page = document.documentElement;
+    const right = Math.min(b.x + b.width + 3, Math.max(page.clientWidth, b.x + b.width));
+    const bottom = Math.min(
+      b.y + b.height + 3,
+      Math.max(innerHeight, page.getBoundingClientRect().bottom, b.y + b.height),
+    );
+    attach(this.targetOutline, this.host, b.x - 3, b.y - 3, fixed);
+    this.targetOutline.style.width = right - b.x + 3 + 'px';
+    this.targetOutline.style.height = bottom - b.y + 3 + 'px';
     if (!this.card.locked || !this.lastRect) {
       const anchor = !this.chosenArea && this.ambient.anchor(this.cardTarget, b);
       this.lastRect = readBox(anchor || b);

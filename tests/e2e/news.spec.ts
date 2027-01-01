@@ -169,3 +169,53 @@ test('a photo with a hidden duplicate link follows its visible headline', async 
   });
   await expect(eye).toHaveCount(0);
 });
+
+test('eyes and outlines scroll natively with the page instead of trailing it', async ({ peek }) => {
+  const { page, markers } = peek;
+  await peek.visit('/carousel');
+  await page.evaluate(() => (document.body.style.paddingBottom = '1500px'));
+  const size = () =>
+    page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.scrollHeight]);
+  const before = await size();
+  await peek.configure({ ambient: true });
+  await expect(markers).toHaveCount(3);
+  await peek.pin('#strip article:nth-child(1) img');
+  // Measure in the same task as the scroll, before any handler can run.
+  const drift = await page.evaluate(() => {
+    const shadow = document.querySelector('[data-peek-overlay]')!.shadowRoot!;
+    const nodes = [...shadow.querySelectorAll('.marker,.target')];
+    const tops = nodes.map((node) => node.getBoundingClientRect().top);
+    window.scrollBy(0, 37);
+    return nodes.map((node, i) => tops[i]! - node.getBoundingClientRect().top);
+  });
+  expect(drift).toEqual([37, 37, 37]);
+  expect(await size()).toEqual(before);
+});
+
+test('eyes stay on fixed photos and hide while an inner scroller moves', async ({ peek }) => {
+  const { page } = peek;
+  await peek.visit('/carousel');
+  await page.evaluate(() => {
+    document.body.style.paddingBottom = '1500px';
+    document.getElementById('split')!.style.cssText = 'position:fixed;right:0;top:0;margin:0';
+    document.getElementById('window')!.style.overflowX = 'auto';
+  });
+  await peek.configure({ ambient: true });
+  const bridge = peek.host.getByRole('button', { name: /Bridge at Noon/ });
+  await expect(bridge).toBeVisible();
+  const top = (await bridge.boundingBox())!.y;
+  await page.evaluate(() => window.scrollBy(0, 30));
+  await expect.poll(async () => (await bridge.boundingBox())?.y).toBe(top);
+
+  const hidden = await page.evaluate(async () => {
+    const shadow = document.querySelector('[data-peek-overlay]')!.shadowRoot!;
+    document.getElementById('window')!.scrollLeft = 20;
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    return [...shadow.querySelectorAll('.marker')].map(
+      (node) => node.getAttribute('aria-label') + ':' + getComputedStyle(node).visibility,
+    );
+  });
+  expect(hidden.find((eye) => /Soups/.test(eye))).toMatch(/hidden$/);
+  expect(hidden.find((eye) => /Bridge/.test(eye))).toMatch(/visible$/);
+  await expect(peek.host.getByRole('button', { name: /Soups/ })).toBeVisible();
+});
