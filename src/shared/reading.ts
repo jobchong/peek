@@ -120,6 +120,33 @@ export function watchReading(
 export function readEvidence(e: Evidence, currentUrl: string): Reading {
   const facts = cleanSpecs(e.facts);
   const title = compact(e.title, 150) || labels[e.kind];
+  const summary = compact(e.description, 420);
+  const description = summary && norm(summary) !== norm(title) ? summary : undefined;
+  const isMedia =
+    ['image', 'video'].includes(e.kind) ||
+    (e.kind !== 'article' && Boolean(e.image)) ||
+    e.target.matches('img,video,canvas,picture,svg,[role=img]');
+
+  // A headline can name an exact watch or quote its price without being a listing.
+  if (e.kind === 'article') {
+    const url = pageLink(e.url);
+    return {
+      item: {
+        id: 'article:' + (url || hostname(currentUrl) + '/' + norm(title)).slice(0, 320),
+        category: labels.article,
+        title,
+        confidence: 'page',
+        url,
+        description,
+        specs: facts,
+        sources: [],
+      },
+      choices: [],
+      watchLike: false,
+      isMedia,
+      quotes: [],
+    };
+  }
   const localText = [e.brand, title, e.reference, e.text].filter(Boolean).join(' ').slice(0, 4000);
   const suppliedBrand = compact(e.brand, 55) || (e.watch ? titleBrand(title) : undefined);
   const product =
@@ -139,7 +166,6 @@ export function readEvidence(e: Evidence, currentUrl: string): Reading {
           pattern.test([e.brand, title, Object.keys(facts).join(' ')].join(' ')),
         )?.[0] ?? labels[e.kind]);
   const url = pageLink(e.url) || pageLink(currentUrl);
-  const description = compact(e.description, 420);
   const identity =
     brand && ref
       ? norm(brand) + '/' + norm(ref)
@@ -152,7 +178,7 @@ export function readEvidence(e: Evidence, currentUrl: string): Reading {
     url,
     brand,
     ref,
-    description: description && norm(description) !== norm(title) ? description : undefined,
+    description,
     specs: orderSpecs(facts),
     sources: product ? [{ label: product.brand, url: product.url }] : [],
     price: e.price,
@@ -165,10 +191,7 @@ export function readEvidence(e: Evidence, currentUrl: string): Reading {
     needsVariant: incomplete,
     otherListings: e.otherListings,
     watchLike: category === 'Watch' || !!watch,
-    isMedia:
-      ['image', 'video'].includes(e.kind) ||
-      Boolean(e.image) ||
-      !!e.target.matches('img,video,canvas,picture,svg,[role=img]'),
+    isMedia,
     quotes: [],
   };
   if (watch?.kind === 'ambiguous') reading.choices = watch.matches;

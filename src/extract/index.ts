@@ -2,6 +2,7 @@ import { blocked, clean, field, imageUrl, PRIVATE, read, uniqueText, webUrl } fr
 import { addFact, ordered, readSpecs, type Facts } from './facts';
 import { parsePrice, type Price } from './money';
 import { chooseListing } from './schema';
+import { HEADLINE, hiddenPhotoStory, linkedStory, storyEvidence } from './story';
 import { chronoEvidence, isChrono, type AskingSample } from './chrono24';
 
 export interface Evidence {
@@ -38,6 +39,14 @@ const PRICE =
 const GALLERY =
   '[class*="gallery" i], [class*="product-main" i], .productMain, .productInformation, .product-detail, [data-product-detail], [itemprop~="image"], #landingImage, .infobox';
 const NAV = 'nav, footer, [role="navigation"], [role="banner"], [role="menu"], [role="dialog"]';
+const AMBIENT_SKIP =
+  NAV +
+  ', body > header, #masthead, .masthead, [data-testid="masthead"], [aria-label~="advertisement" i], [data-ad-slot], [data-testid="ad"], .ad-slot, .advertisement, img[role="presentation"][alt=""]';
+
+export function storyFor(el: Element) {
+  const excluded = PRODUCT + ', ' + NAV;
+  if (!el.closest(excluded)) return linkedStory(el, PRICE) ?? hiddenPhotoStory(el, PRICE, excluded);
+}
 
 export function extractSelection(doc: Document = document): Evidence | null {
   const selection = doc.getSelection();
@@ -108,8 +117,13 @@ function localCard(el: Element, anchor: Element | null, container: Element | nul
   )
     return anchor;
   if (container && !container.querySelector('h1')) {
-    if (container.matches('article, [role="article"]') && container.querySelectorAll(MEDIA).length > 1) {
-      return el.closest('figure') || anchor || el;
+    if (container.matches('article, [role="article"]')) {
+      if (container.querySelectorAll(MEDIA).length > 1) return el.closest('figure') || anchor || el;
+      if (anchor && !container.matches(PRODUCT)) {
+        const heading = container.querySelector(HEADLINE);
+        const link = heading?.closest('a[href]') || heading?.querySelector('a[href]');
+        if (link && link.getAttribute('href') !== anchor.getAttribute('href')) return anchor;
+      }
     }
     return container;
   }
@@ -256,7 +270,12 @@ function priceNearTitle(heading: Element | null, iso: string) {
 /** Synchronous, bounded reads. Does not inspect cookies, form values, page JS or network state. */
 export function extractTarget(el: Element): Evidence | null {
   const doc = el.ownerDocument;
-  if (blocked(el)) return null;
+  if (blocked(el)) {
+    // The one exception: a photo whose hidden link repeats a visible headline.
+    const photo = el.closest(MEDIA) || el.closest('a[aria-hidden="true"]')?.querySelector(MEDIA);
+    const story = photo && storyFor(photo);
+    return (story && storyEvidence(story, photo)) || null;
+  }
   const selected = extractSelection(doc);
   if (selected && doc.getSelection()?.getRangeAt(0).intersectsNode(el)) return selected;
   if (isChrono(doc)) {
@@ -276,6 +295,11 @@ export function extractTarget(el: Element): Evidence | null {
       ? el.querySelector(MEDIA)
       : null);
   const anchor = el.closest('a[href]');
+  if (media || el.closest(HEADLINE)) {
+    const story = storyFor(media || el);
+    const evidence = story && storyEvidence(story, media || el);
+    if (evidence) return evidence;
+  }
   const image = imageUrl(media);
   const container = cardContainer(el);
   const card = localCard(el, anchor, container);
@@ -363,8 +387,7 @@ export function extractTarget(el: Element): Evidence | null {
       ? 'video'
       : product
         ? 'product'
-        : listing?.kind ||
-          (card?.matches('article, [role="article"]') ? 'article' : media ? 'image' : 'text');
+        : listing?.kind || (media ? 'image' : 'text');
   const description =
     listing?.description ||
     prop('description') ||
@@ -410,7 +433,7 @@ export function findTargets(root: Document = document): Element[] {
   const result: Element[] = [];
   for (const el of candidates) {
     if (result.length === 240) break;
-    if (el.closest(NAV) || blocked(el)) continue;
+    if (el.closest(AMBIENT_SKIP) || (blocked(el) && !(el.matches(MEDIA) && storyFor(el)))) continue;
     if (chrono && el.closest('article.listing-item,article.wt-listing-item')) {
       if (el.matches('.listing-item-image')) result.push(el);
       continue;

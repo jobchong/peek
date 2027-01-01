@@ -7,6 +7,7 @@ import css from './overlay.css';
 import { Ambient } from './ambient';
 import { Card } from './card';
 import { button, div, el, icon } from './dom';
+import { visibleBox } from './visible';
 
 const edge = (n: number, min: number, max: number) => Math.max(min, Math.min(n, max));
 function frameBox(node: HTMLElement, r: Box) {
@@ -49,6 +50,7 @@ function twoFrames() {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   );
 }
+const MOVES = /^(?:transform|translate|scale|opacity|visibility|left|right|top|margin-left)$/;
 const mediaSelector = 'img,video,picture,canvas,[role="img"]';
 
 export class Overlay {
@@ -79,6 +81,7 @@ export class Overlay {
   private layoutId?: number;
   private hintTimer?: number;
   private appUrl = location.href;
+  private followUntil = 0;
   private resize = new ResizeObserver(() => this.position());
 
   constructor(
@@ -119,6 +122,9 @@ export class Overlay {
     window.addEventListener('blur', () => this.release(), { signal });
     window.addEventListener('resize', () => this.schedule(), { signal });
     window.addEventListener('scroll', () => this.schedule(), { ...opts, passive: true });
+    // Carousels usually slide with a CSS transition, which fires no scroll event.
+    for (const type of ['transitionrun', 'transitionend', 'transitioncancel'] as const)
+      document.addEventListener(type, (e) => this.follow(e), opts);
     document.addEventListener('mouseleave', () => this.release(), { signal });
     document.addEventListener(
       'visibilitychange',
@@ -260,7 +266,8 @@ export class Overlay {
     )
       return;
     const target = eventItem(e);
-    if (!target || editable(target)) return;
+    if (!target) return;
+    // inspect() refuses private and hidden elements itself.
     if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
       if (this.inspect(target, true)) {
         this.skipClick = target;
@@ -296,13 +303,21 @@ export class Overlay {
         this.close();
         this.ambient.scan();
       }
-      this.position();
       this.ambient.position();
+      this.position();
+      if (performance.now() < this.followUntil) this.schedule();
     });
+  }
+  private follow(e: TransitionEvent) {
+    const moving = e.target;
+    if (!MOVES.test(e.propertyName) || !(moving instanceof Element)) return;
+    if (!(this.cardTarget && moving.contains(this.cardTarget)) && !this.ambient.moves(moving)) return;
+    if (e.type === 'transitionrun') this.followUntil = performance.now() + 700;
+    this.schedule();
   }
   private box(): Box | undefined {
     if (this.chosenArea) return this.chosenArea;
-    return this.cardTarget?.isConnected ? this.cardTarget.getBoundingClientRect() : undefined;
+    return this.cardTarget?.isConnected ? visibleBox(this.cardTarget) : undefined;
   }
   private position() {
     if (!this.card) return;
@@ -314,7 +329,10 @@ export class Overlay {
     }
     this.targetOutline.hidden = false;
     frameBox(this.targetOutline, { x: b.x - 3, y: b.y - 3, width: b.width + 6, height: b.height + 6 });
-    if (!this.card.locked || !this.lastRect) this.lastRect = readBox(b);
+    if (!this.card.locked || !this.lastRect) {
+      const anchor = !this.chosenArea && this.ambient.anchor(this.cardTarget, b);
+      this.lastRect = readBox(anchor || b);
+    }
     this.card.position(this.lastRect);
   }
   private delayClose() {
@@ -358,8 +376,7 @@ export class Overlay {
     this.message = undefined;
   }
   inspect(target: Element, pin = true, focus = false): boolean {
-    if (!target.isConnected || this.paused || editable(target) || target === this.host || this.busy)
-      return false;
+    if (!target.isConnected || this.paused || target === this.host || this.busy) return false;
     if (this.card?.locked && !pin) return false;
     const e = extractTarget(target);
     if (!e) return false;
@@ -401,7 +418,8 @@ export class Overlay {
         const media = e.target.matches(mediaSelector + ',.listing-item-image')
           ? e.target
           : e.target.querySelector(mediaSelector);
-        return readBox(this.chosenArea ?? (media || e.target).getBoundingClientRect());
+        const item = media || e.target;
+        return readBox(this.chosenArea ?? visibleBox(item) ?? item.getBoundingClientRect());
       },
       capture: (area) => this.capture(area),
     });
@@ -416,8 +434,8 @@ export class Overlay {
       this.overCard = false;
       if (!this.alt && !card.locked) this.delayClose();
     });
-    if (pin) card.pin(focus, !area);
     this.position();
+    if (pin) card.pin(focus, !area);
     if (area) void card.frame(area);
   }
   private async capture(area: Area) {

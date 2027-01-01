@@ -375,6 +375,9 @@ h3 {
 .helper {
   font-size: 11.5px;
 }
+.article-meta {
+  margin-top: 6px;
+}
 .notes b {
   font-weight: 600;
   color: var(--ink);
@@ -491,6 +494,9 @@ details[open] > summary {
   color: var(--sub);
   font-size: 12px;
   font-weight: 500;
+}
+.quick .link.accent {
+  color: var(--hi);
 }
 .subtle {
   font-size: 11px;
@@ -773,7 +779,17 @@ details[open] > summary {
   border-radius: 16px;
   border: 1px solid #e9ffde9c;
 }
-.root .marker:hover,
+.marker.story {
+  width: 26px;
+  height: 26px;
+  border: 1px solid #ffffff85;
+  background: #14201fda;
+  color: white;
+}
+.marker.story::after {
+  display: none;
+}
+.root button.marker:hover:not(:disabled),
 .root .marker:focus-visible {
   background: var(--hi);
   color: #101e17;

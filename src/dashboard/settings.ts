@@ -125,7 +125,7 @@ export function showSettings(root: HTMLElement, initial: Settings) {
         'p',
         'hint',
         prefs.ambient
-          ? 'Peek marks visible items on enabled pages. Select an eye to inspect an item.'
+          ? 'Peek marks visible items on enabled pages. Hover over an eye to preview an item. Click to pin.'
           : 'On an enabled page, hold ' +
               altKey() +
               ' and hover for details. Click while holding ' +

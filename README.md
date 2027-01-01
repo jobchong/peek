@@ -24,10 +24,12 @@ Press **Option + Shift + P** on a Mac or **Alt + Shift + P** on Windows or Linux
 | Check prices                     | Click the price row. Open the source beside an individual record to see its context.          |
 | Look up a watch or topic         | Choose **Look up**. Enter a reference for a single match, or type a name for suggestions.     |
 | Inspect a picture or video frame | Drag a rectangle after using the shortcut, or click the crop icon. Pause video first.         |
-| Show markers                     | Switch to **Ambient** in the toolbar popup. Select an eye on a visible item.                  |
+| Show markers                     | Choose **Ambient** in the toolbar popup. Hover over an eye to preview. Click to pin.          |
 | Enable a site on future visits   | Turn on **Always enable on this site** in the popup and grant Chrome access.                  |
 
 Peek starts on demand. Opening the toolbar button or using the shortcut activates the current page. You can choose additional sites in the popup or enable all sites in Settings. Chrome restricts internal pages, the Web Store, some document viewers and protected video. Content inside embedded frames and closed web components can be inaccessible.
+
+On news pages, Peek can pair a photo with a linked headline. Hover over the eye to see the headline and any summary, byline, timestamp or reading time available on the page. **Open article** follows the story link in a new tab. Previewing a story makes no request for the article.
 
 ## Try it on Chrono24
 

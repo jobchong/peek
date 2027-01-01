@@ -77,7 +77,7 @@ async function start() {
     ambient.setAttribute('aria-pressed', String(prefs.ambient));
     onDemand.setAttribute('aria-pressed', String(!prefs.ambient));
     $('modeNote').textContent = prefs.ambient
-      ? 'Mark visible items on enabled pages. Click an eye to inspect.'
+      ? 'Hover over an eye to preview an item. Click to pin.'
       : 'Only show details when you ask.';
     remember.checked = prefs.everywhere || (!!pattern && prefs.sites.includes(pattern));
     remember.disabled = prefs.everywhere;

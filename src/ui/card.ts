@@ -2,7 +2,7 @@ import { catalogWatch, watches, type Watch } from '../catalog';
 import { lookupReference } from '../catalog/manufacturers';
 import type { WatchSearchResult, LiveWatch } from '../market';
 import type { Area, Box, Client, Item, Reading, Saved, Settings, Topic } from '../shared/types';
-import { dateLabel, errorMessage, itemTitle, norm, compact } from '../shared/utils';
+import { dateLabel, errorMessage, hostname, itemTitle, norm, compact } from '../shared/utils';
 import { ranked, searchScore, watchQuery, withoutReference } from '../shared/search';
 import {
   liveReading,
@@ -15,6 +15,7 @@ import { availability, inspectWithChrome, imageBlob } from '../shared/vision';
 import { similarWatches, type VisualMatch } from '../visual';
 import { button, div, el, external, icon, text } from './dom';
 import { details, prices, pricePreview, sources } from './sections';
+import { placeCard } from './placement';
 
 type View = 'main' | 'prices' | 'sources' | 'lookup' | 'visual';
 type Result = Topic | WatchSearchResult;
@@ -41,31 +42,6 @@ const statusLabel: Record<Item['confidence'], string> = {
   topic: 'Wikipedia',
   suggestion: 'Possible match',
 };
-
-export function placeCard(
-  target: Box,
-  width: number,
-  height: number,
-  viewport: { width: number; height: number },
-) {
-  const margin = 12,
-    pad = 15;
-  const right = target.x + target.width + pad;
-  const left = target.x - pad - width;
-  const spaceAfter = viewport.width - right - margin;
-  const spaceBefore = target.x - pad - margin;
-  const side = spaceAfter >= width || spaceAfter >= spaceBefore ? 'right' : 'left';
-  let x = side === 'right' ? right : left;
-  let y = target.y + Math.min(16, Math.max(0, (target.height - height) / 2));
-  if (spaceAfter < width && spaceBefore < width) {
-    if (target.y + target.height + pad + height < viewport.height - margin)
-      y = target.y + target.height + pad;
-    else if (target.y - pad - height >= margin) y = target.y - height - pad;
-  }
-  x = Math.max(margin, Math.min(x, viewport.width - width - margin));
-  y = Math.max(margin, Math.min(y, viewport.height - height - margin));
-  return { x: Math.round(x), y: Math.round(y) };
-}
 
 export class Card {
   readonly node = el('section', 'card');
@@ -363,7 +339,6 @@ export class Card {
     );
     save.setAttribute('aria-pressed', String(saved));
     if (saved) save.title = 'Remove from saved';
-    const compare = button('Compare', () => void this.compare(), 'columns', 'btn');
     const lookup = button(
       'Look up',
       () => {
@@ -378,8 +353,11 @@ export class Card {
       'search',
       'btn' + (this.view === 'lookup' ? ' selected' : ''),
     );
-    this.foot.replaceChildren(save, compare, lookup);
+    this.foot.replaceChildren(save);
+    if (this.reading.item.category !== 'Article')
+      this.foot.append(button('Compare', () => void this.compare(), 'columns', 'btn'));
     this.foot.append(
+      lookup,
       button(
         'Settings',
         () => void this.hooks.client.send('open', 'settings'),
@@ -424,11 +402,18 @@ export class Card {
   private identity() {
     const { item } = this.reading;
     const name = item.title;
+    const headline = el('h2', name.length > 34 ? 'long' : '', name);
+    if (item.category === 'Article') {
+      const label = item.url ? 'Article · ' + hostname(item.url) : 'Article';
+      const { Author, Published, 'Read time': readTime } = item.specs;
+      const meta = [Author && 'By ' + Author, Published, readTime].filter(Boolean).join(' · ');
+      return div(
+        'identity',
+        div('', div('brand', label), headline, meta && div('helper article-meta', meta)),
+      );
+    }
     const label = item.brand && !norm(name).startsWith(norm(item.brand)) ? item.brand : item.category;
-    return div(
-      'identity',
-      div('', div('brand', label), el('h2', name.length > 34 ? 'long' : '', name), this.reference()),
-    );
+    return div('identity', div('', div('brand', label), headline, this.reference()));
   }
   private reference() {
     const { item } = this.reading;
@@ -490,11 +475,24 @@ export class Card {
       'link',
     );
   }
+  private quick(action?: HTMLElement) {
+    const quick = div('quick', action);
+    if (this.reading !== this.original)
+      quick.append(button('Original item', () => this.switchReading(this.original), 'back', 'link'));
+    else if (this.pinned) quick.append(this.savedButton());
+    else quick.append(text('subtle', 'Click to pin'));
+    return quick;
+  }
   private main() {
     const { item, choices, isMedia, watchLike } = this.reading;
-    const priceData = this.priceData;
     const pieces: HTMLElement[] = [this.identity()];
     if (item.description) pieces.push(el('p', 'description', item.description));
+    if (item.category === 'Article') {
+      const open = item.url ? external('Open article', item.url, 'link accent') : undefined;
+      pieces.push(this.quick(open));
+      return pieces;
+    }
+    const priceData = this.priceData;
     if (item.confidence === 'visual') {
       pieces.push(el('p', 'helper', 'Image suggestion only. Check a source to confirm.'));
       if (this.altNames.length)
@@ -572,13 +570,7 @@ export class Card {
       pieces.push(
         div('inline', ...item.sources.slice(0, 2).map((s) => external(s.label, s.url, 'helper'))),
       );
-    const sourcesBtn = button('Sources', () => this.show('sources'), 'link', 'link');
-    const quick = div('quick', sourcesBtn);
-    if (this.reading !== this.original)
-      quick.append(button('Original item', () => this.switchReading(this.original), 'back', 'link'));
-    else if (this.pinned) quick.append(this.savedButton());
-    else quick.append(text('subtle', 'Click to pin'));
-    pieces.push(quick);
+    pieces.push(this.quick(button('Sources', () => this.show('sources'), 'link', 'link')));
     return pieces;
   }
   private priceView() {
